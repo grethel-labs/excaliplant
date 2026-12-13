@@ -12,7 +12,7 @@ import { explicitSkinText } from "../../syntax/skin.mjs";
 import { tidyRoutes } from "./route.mjs";
 import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
-import { usableWrapping, wrappingInput } from "./wrapping.mjs";
+import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
@@ -521,7 +521,8 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   let packing = planComponents(model, runtime.aspectRatio);
   if (wrappedInput) {
     // ELK can fail to wrap a graph it can lay out with the regular options.
-    const wrapped = await runElk(wrappedInput, cacheOptions).catch(() => null);
+    const raw = await runElk(wrappedInput.graph, cacheOptions).catch(() => null);
+    const wrapped = raw && restoreWrapping(raw, wrappedInput);
     if (wrapped && usableWrapping(wrapped, regular)) {
       applyElkLayout(model, wrapped);
       const alternative = planComponents(model, runtime.aspectRatio);

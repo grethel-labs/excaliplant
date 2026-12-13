@@ -121,6 +121,50 @@ test("a connected class graph can wrap while keeping its arrow bindings and labe
   assert.deepEqual((await render(source)).excalidraw, normal.excalidraw);
 });
 
+// ELK forbids wrapping next to an edge label since elkjs 0.12.2; the wrapping
+// run stands in nodes for centre labels so fully labelled chains still wrap.
+test("chains with a label on every link still wrap in both directions", async () => {
+  const cases = [
+    { direction: "top to bottom direction", aspectRatio: 16 / 9, ends: true },
+    { direction: "left to right direction", aspectRatio: 9 / 16, ends: false },
+  ];
+  for (const { direction, aspectRatio, ends } of cases) {
+    const names = Array.from({ length: 8 }, (_, index) => `K${index}`);
+    const labels = names.slice(1).map((_, index) => `step ${index}`);
+    const link = (index) =>
+      ends
+        ? `${names[index]} "1" --> "n${index}" ${names[index + 1]}`
+        : `${names[index]} --> ${names[index + 1]}`;
+    const source = [
+      "@startuml",
+      direction,
+      ...names.map((name) => `class ${name}`),
+      ...labels.map((label, index) => `${link(index)} : ${label}`),
+      "@enduml",
+    ].join("\n");
+    const normal = await render(source);
+    const wrapped = await render(source, { aspectRatio });
+    assert.ok(
+      ratioError(await svgRatio(wrapped), aspectRatio) <
+        ratioError(await svgRatio(normal), aspectRatio),
+      direction,
+    );
+    const arrows = wrapped.excalidraw.elements.filter((e) => e.type === "arrow");
+    assert.equal(arrows.length, labels.length);
+    for (const arrow of arrows) {
+      assert.ok(arrow.startBinding?.elementId && arrow.endBinding?.elementId);
+    }
+    const texts = wrapped.excalidraw.elements.filter((e) => e.type === "text").map((e) => e.text);
+    for (const label of labels) assert.ok(texts.includes(label), label);
+    if (ends) {
+      for (let index = 0; index < labels.length; index++) {
+        assert.ok(texts.includes(`n${index}`), `n${index}`);
+      }
+      assert.equal(texts.filter((text) => text === "1").length, labels.length);
+    }
+  }
+});
+
 test("aspectRatio requires a positive finite number and leaves rigid layouts usable", async () => {
   for (const aspectRatio of [0, -1, NaN, Infinity, "16:9", null]) {
     await assert.rejects(render(SEQ, { aspectRatio }), RangeError);

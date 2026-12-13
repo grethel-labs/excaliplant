@@ -9,13 +9,117 @@
 const MAX_WRAP_NODES = 128;
 const MAX_WRAP_EDGES = 256;
 const EPSILON = 1e-6;
+const LABEL_NODE = "__wrap_label__";
+const END_PLACEMENTS = new Set(["HEAD", "TAIL"]);
+
+/**
+ * @typedef {object} LabelSplit
+ * @property {string} node Stand-in node that holds the centre label's place.
+ * @property {string} first Half from the edge's source to the stand-in.
+ * @property {string} second Half from the stand-in to the edge's target.
+ * @property {ElkEdge} edge The original edge, without layout results.
+ * @property {any} label The original centre label.
+ *
+ * @typedef {object} WrappingInput
+ * @property {ElkNode} graph Input for the wrapping run.
+ * @property {LabelSplit[]} splits Centre-labelled edges replaced by stand-ins.
+ * @property {boolean} vertical Whether layers stack downwards.
+ * @property {number} gap Space between an edge and its label.
+ */
+
+/**
+ * ELK never wraps next to an edge-label dummy layer, so a chain whose links all
+ * carry centre labels cannot wrap at all. For the wrapping run, each such label
+ * becomes a node of the label's size, split into two unlabelled halves. The
+ * halves meet the stand-in at ports on one border, so the joined route runs
+ * along the label's side as it does in the regular layout.
+ * @param {ElkNode} wrapped The copied input, changed in place.
+ * @param {boolean} vertical
+ * @param {number} gap
+ * @returns {LabelSplit[] | null}
+ */
+function splitCentreLabels(wrapped, vertical, gap) {
+  const edges = /** @type {ElkEdge[]} */ (wrapped.edges);
+  const ids = new Set([
+    ...(wrapped.children ?? []).map((node) => node.id),
+    ...edges.map((edge) => edge.id),
+  ]);
+  /** @type {LabelSplit[]} */
+  const splits = [];
+  /** @type {ElkEdge[]} */
+  const kept = [];
+  for (const edge of edges) {
+    const labels = /** @type {any[]} */ (edge.labels ?? []);
+    const centre = labels.filter(
+      (label) => !END_PLACEMENTS.has(label.layoutOptions?.["elk.edgeLabels.placement"]),
+    );
+    if (centre.length !== 1) {
+      kept.push(edge);
+      continue;
+    }
+    const [label] = centre;
+    const node = `${LABEL_NODE}${edge.id}`;
+    const first = `${node}:in`;
+    const second = `${node}:out`;
+    const ports = [`${node}:north`, `${node}:south`];
+    if ([node, first, second, ...ports].some((id) => ids.has(id))) return null;
+    const width = label.width + (vertical ? gap : 0);
+    const height = label.height + (vertical ? 0 : gap);
+    // The route enters at the top-left corner and leaves at the bottom-left
+    // (vertical) or top-right corner, leaving the label beside the line.
+    const [inPort, outPort] = vertical
+      ? [
+          { id: ports[0], x: 0, y: 0, side: "NORTH" },
+          { id: ports[1], x: 0, y: height, side: "SOUTH" },
+        ]
+      : [
+          { id: ports[0], x: 0, y: 0, side: "WEST" },
+          { id: ports[1], x: width, y: 0, side: "EAST" },
+        ];
+    wrapped.children?.push({
+      id: node,
+      width,
+      height,
+      layoutOptions: { "elk.portConstraints": "FIXED_POS" },
+      ports: [inPort, outPort].map((port) => ({
+        id: port.id,
+        x: port.x,
+        y: port.y,
+        width: 0,
+        height: 0,
+        layoutOptions: { "elk.port.side": port.side },
+      })),
+    });
+    const ends = labels.filter((l) => l !== label);
+    const options = edge.layoutOptions ?? {};
+    kept.push(
+      {
+        id: first,
+        sources: edge.sources,
+        targets: [inPort.id],
+        labels: ends.filter((l) => l.layoutOptions?.["elk.edgeLabels.placement"] === "TAIL"),
+        layoutOptions: { ...options },
+      },
+      {
+        id: second,
+        sources: [outPort.id],
+        targets: edge.targets,
+        labels: ends.filter((l) => l.layoutOptions?.["elk.edgeLabels.placement"] === "HEAD"),
+        layoutOptions: { ...options },
+      },
+    );
+    splits.push({ node, first, second, edge, label });
+  }
+  wrapped.edges = kept;
+  return splits;
+}
 
 /**
  * Prepare an independent input before the regular run, which consumes its
  * argument.
  * @param {ElkNode} graph
  * @param {number} [aspectRatio]
- * @returns {ElkNode | null}
+ * @returns {WrappingInput | null}
  */
 export function wrappingInput(graph, aspectRatio) {
   if (aspectRatio === undefined) return null;
@@ -36,7 +140,100 @@ export function wrappingInput(graph, aspectRatio) {
   const wrapped = JSON.parse(JSON.stringify(graph));
   wrapped.layoutOptions["elk.aspectRatio"] = String(boundedRatio);
   wrapped.layoutOptions["elk.layered.wrapping.strategy"] = "MULTI_EDGE";
-  return wrapped;
+  const vertical = layoutOptions["elk.direction"] !== "RIGHT";
+  const spacing = Number(layoutOptions["elk.spacing.edgeLabel"]);
+  const gap = Number.isFinite(spacing) && spacing >= 0 ? spacing : 0;
+  const splits = splitCentreLabels(wrapped, vertical, gap);
+  return splits ? { graph: wrapped, splits, vertical, gap } : null;
+}
+
+/** @param {ElkPoint[]} points */
+function withoutRedundantPoints(points) {
+  /** @type {ElkPoint[]} */
+  const out = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && samePoint(last, p)) continue;
+    const before = out[out.length - 2];
+    if (
+      before &&
+      ((Math.abs(before.x - last.x) < EPSILON && Math.abs(last.x - p.x) < EPSILON) ||
+        (Math.abs(before.y - last.y) < EPSILON && Math.abs(last.y - p.y) < EPSILON))
+    ) {
+      out[out.length - 1] = { x: p.x, y: p.y };
+      continue;
+    }
+    out.push({ x: p.x, y: p.y });
+  }
+  return out;
+}
+
+/** @param {ElkSection[]} sections */
+function sectionPoints(sections) {
+  return sections.flatMap((s) => [s.startPoint, ...(s.bendPoints ?? []), s.endPoint]);
+}
+
+/**
+ * Turn the wrapping run's output back into the shape of the regular input:
+ * drop the stand-in nodes, join each pair of halves into one route through
+ * the stand-in's ports, and put the centre label where the stand-in sat.
+ * Returns null when the output does not have the expected parts; the caller
+ * then keeps the regular layout.
+ * @param {ElkNode} result
+ * @param {WrappingInput} input
+ * @returns {ElkNode | null}
+ */
+export function restoreWrapping(result, input) {
+  if (!input.splits.length) return result;
+  if (!Array.isArray(result.children) || !Array.isArray(result.edges)) return null;
+  const standIns = new Set(input.splits.map((split) => split.node));
+  const nodes = new Map(result.children.map((node) => [node?.id, node]));
+  const edges = new Map(result.edges.map((edge) => [edge?.id, edge]));
+  /** @type {Map<string, ElkEdge>} */
+  const joined = new Map();
+  for (const split of input.splits) {
+    const node = nodes.get(split.node);
+    const first = edges.get(split.first);
+    const second = edges.get(split.second);
+    if (!usableBox(node) || !first || !second) return null;
+    if ((first.container ?? result.id) !== result.id) return null;
+    if ((second.container ?? result.id) !== result.id) return null;
+    const head = orderedSections(first);
+    const tail = orderedSections(second);
+    if (!head || !tail) return null;
+    const points = withoutRedundantPoints([...sectionPoints(head), ...sectionPoints(tail)]);
+    if (points.length < 2) return null;
+    const { label } = split;
+    const box = {
+      ...label,
+      x: node.x + (input.vertical ? input.gap : 0),
+      y: node.y + (input.vertical ? 0 : input.gap),
+    };
+    joined.set(split.edge.id, {
+      ...split.edge,
+      container: result.id,
+      sections: [
+        {
+          id: `${split.edge.id}_s0`,
+          startPoint: points[0],
+          bendPoints: points.slice(1, -1),
+          endPoint: points[points.length - 1],
+          incomingShape: head[0].incomingShape,
+          outgoingShape: tail[tail.length - 1].outgoingShape,
+        },
+      ],
+      labels: [box, ...(first.labels ?? []), ...(second.labels ?? [])],
+    });
+  }
+  const halves = new Set(input.splits.flatMap((split) => [split.first, split.second]));
+  return {
+    ...result,
+    children: result.children.filter((node) => !standIns.has(node?.id)),
+    edges: [
+      ...result.edges.filter((edge) => !halves.has(edge?.id)),
+      ...input.splits.map((split) => /** @type {ElkEdge} */ (joined.get(split.edge.id))),
+    ],
+  };
 }
 
 /** @param {ElkPoint} a @param {ElkPoint} b */
