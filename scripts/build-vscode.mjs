@@ -184,9 +184,11 @@ function stageFiles(stage, version) {
   }
   const manifest = JSON.parse(readFileSync(path.join(EXT_DIR, "package.json"), "utf8"));
   manifest.version = version;
-  // Build-time only: neither scripts nor devDependencies belong into the package.
+  // Build-time only: neither scripts, devDependencies nor their overrides belong
+  // into the package.
   delete manifest.scripts;
   delete manifest.devDependencies;
+  delete manifest.overrides;
   writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   copyFileSync(path.join(ROOT, "LICENSE"), path.join(stage, "LICENSE"));
   copyFileSync(
