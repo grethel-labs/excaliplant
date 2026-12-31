@@ -78,8 +78,24 @@ const num = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
  * @property {number} height
  * @property {string} background Validated colour.
  * @property {string} transform Places the elements inside the padding.
+ * @property {string} rootAttributes Attributes of the `<svg>` element, with a leading space, or an empty string.
  * @property {(el: any) => string} renderElement Markup of one element: a single `<g>`, or `<a>` around it, or nothing.
  */
+
+const PATH_COLOR = "(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|transparent)";
+const PATH_COLORS = new RegExp(
+  `^(?:path|ok|failed|unknown)=${PATH_COLOR},${PATH_COLOR},${PATH_COLOR}(?:;(?:path|ok|failed|unknown)=${PATH_COLOR},${PATH_COLOR},${PATH_COLOR}){0,3}$`,
+);
+
+/**
+ * The theme colours for `highlightPath()` as an attribute of the interactive SVG.
+ * @param {unknown} colors From the document, so not to be trusted.
+ */
+function pathColorsAttribute(colors) {
+  return typeof colors === "string" && PATH_COLORS.test(colors)
+    ? ` data-excaliplant-path-colors="${colors}"`
+    : "";
+}
 
 /**
  * Prepare a document for drawing without rendering its elements. Shared by
@@ -107,6 +123,7 @@ export function planSvg(doc, options = {}) {
     height: num(b.h + padding * 2),
     background,
     transform: `translate(${num(padding - b.x)} ${num(padding - b.y)})`,
+    rootAttributes: hooks ? pathColorsAttribute(doc.appState?.excaliplantPathColors) : "",
     renderElement: (el) => renderElement(el, background, hooks?.get(el), hooks !== null),
   };
 }
@@ -126,11 +143,15 @@ export function fontFaceRule({ embedFont, fontUrl }) {
  * @param {string} body
  * @param {SvgOptions} [options]
  */
-export function wrapSvg({ width: w, height: h, background, transform }, body, options = {}) {
+export function wrapSvg(
+  { width: w, height: h, background, transform, rootAttributes },
+  body,
+  options = {},
+) {
   // `&` starts a character reference inside <style> in SVG/HTML markup.
   const css = fontFaceRule(options).replaceAll("&", "&amp;");
   return [
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"${rootAttributes}>`,
     `<defs><style>${css}text{font-family:Excalifont,"Segoe UI Emoji",sans-serif;white-space:pre;}</style></defs>`,
     background === "transparent"
       ? ""

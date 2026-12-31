@@ -8,6 +8,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- Highlight a path through a diagram with `highlightPath()` from `@grethel-labs/excaliplant/path`: nodes and edges are emphasized, the rest is dimmed, and failed or unknown steps differ in line pattern and symbol, not only in colour. `findPath()` finds a shortest path in a scene without a DOM. The colours are the new `path` theme roles. See [Highlight a path](docs/path.md).
 - Show a diagram with `mountDiagram()` from `@grethel-labs/excaliplant/live` and update it in place: only the SVG nodes of changed elements are touched, and selection, hover, focus and listeners stay. `diffScenes()` compares two scenes without a DOM.
 - Show a status (`ok`, `warning`, `error`, `busy`, `off`, `unknown`) and short badges on nodes and groups with `@status` and `@badge`, or `status` and `badges` in graph data. Each status has its own symbol and a text alternative; themes get status and badge roles. `setStatus(svg, id, status)` from `@grethel-labs/excaliplant/status` changes a status in the browser without a render, for diagrams rendered with `liveStatus: true`. See [Status and badges](docs/status.md).
 - Bundle the package for the browser with Vite, esbuild, webpack or Rollup without plugins: the `browser` condition embeds the font and makes `toPng()` reject with `PNG_UNAVAILABLE`; `toSvg({ fontUrl })` loads the font from your own URL.

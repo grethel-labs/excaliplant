@@ -1921,7 +1921,8 @@
   ],
   "appState": {
     "viewBackgroundColor": "#0b3d91",
-    "gridSize": null
+    "gridSize": null,
+    "excaliplantPathColors": "path=#ffffff,#0b3d91,#0b3d91;ok=#ffffff,#0b3d91,#0b3d91;failed=#ffffff,#0b3d91,#0b3d91;unknown=#ffffff,#0b3d91,#0b3d91"
   },
   "files": {}
 }

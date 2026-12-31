@@ -130,7 +130,15 @@ export function mountDiagram(container, result, options = {}) {
     }
     const moved = last.transform !== next.transform;
     if (moved) scene.setAttribute("transform", next.transform);
-    return resized || moved || last.background !== next.background;
+    // The colours for `highlightPath()` follow the theme of the scene.
+    const recolored = last.rootAttributes !== next.rootAttributes;
+    if (recolored) {
+      const name = "data-excaliplant-path-colors";
+      const value = / data-excaliplant-path-colors="([^"]*)"/.exec(next.rootAttributes)?.[1];
+      if (value === undefined) svg.removeAttribute(name);
+      else svg.setAttribute(name, value);
+    }
+    return resized || moved || recolored || last.background !== next.background;
   }
 
   /** @param {Scene} result */

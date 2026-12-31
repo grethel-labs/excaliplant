@@ -125,6 +125,42 @@ export const definitions = [
       "roles.badge.text": {
         ref: "colors.ink",
       },
+      "roles.path.fill": {
+        ref: "palette.orange.stroke",
+      },
+      "roles.path.stroke": {
+        ref: "canvas.surface",
+      },
+      "roles.path.text": {
+        ref: "canvas.surface",
+      },
+      "roles.path-ok.fill": {
+        ref: "palette.green.stroke",
+      },
+      "roles.path-ok.stroke": {
+        ref: "canvas.surface",
+      },
+      "roles.path-ok.text": {
+        ref: "canvas.surface",
+      },
+      "roles.path-failed.fill": {
+        ref: "palette.red.stroke",
+      },
+      "roles.path-failed.stroke": {
+        ref: "canvas.surface",
+      },
+      "roles.path-failed.text": {
+        ref: "canvas.surface",
+      },
+      "roles.path-unknown.fill": {
+        ref: "palette.violet.stroke",
+      },
+      "roles.path-unknown.stroke": {
+        ref: "canvas.surface",
+      },
+      "roles.path-unknown.text": {
+        ref: "canvas.surface",
+      },
       "roles.class.fill": {
         ref: "palette.blue.fill",
       },
@@ -1023,6 +1059,46 @@ export const definitions = [
         },
         {
           foreground: "roles.badge.stroke",
+          backgrounds: [],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path.text",
+          backgrounds: ["roles.path.fill"],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path.fill",
+          backgrounds: [],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-ok.text",
+          backgrounds: ["roles.path-ok.fill"],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-ok.fill",
+          backgrounds: [],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-failed.text",
+          backgrounds: ["roles.path-failed.fill"],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-failed.fill",
+          backgrounds: [],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-unknown.text",
+          backgrounds: ["roles.path-unknown.fill"],
+          kind: "graphic",
+        },
+        {
+          foreground: "roles.path-unknown.fill",
           backgrounds: [],
           kind: "graphic",
         },

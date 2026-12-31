@@ -308,6 +308,22 @@ await diagram.update(render(changedSource));
 
 See [live updates](docs/live.md) for the update event, overlapping updates and `diffScenes()`.
 
+### Highlight a path
+
+`highlightPath()` emphasizes a path through a diagram and dims the rest. Failed and unknown steps differ in line pattern and symbol, not only in colour. `findPath()` finds a shortest path in a scene without a DOM.
+
+```js
+import { findPath, highlightPath } from "@grethel-labs/excaliplant/path";
+
+const clear = highlightPath(diagram.svg, {
+  ...findPath(result, "internet", "db"),
+  states: { sw1: "failed" },
+});
+// clear.missing lists IDs the diagram does not have. Call clear() to remove the highlight.
+```
+
+See [Highlight a path](docs/path.md).
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element

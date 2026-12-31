@@ -9,6 +9,7 @@ import { stableHash32 } from "./hash.mjs";
 import { resolveLimits } from "./limits.mjs";
 import { stripComments, splitPages } from "./source.mjs";
 import { preprocess } from "./preprocess/preprocessor.mjs";
+import { pathColors } from "../draw/path_colors.mjs";
 import { Canvas } from "../draw/canvas.mjs";
 import { decorate } from "../draw/frame.mjs";
 import { createTheme, mapPlantUmlTheme } from "../draw/theme.mjs";
@@ -258,7 +259,13 @@ export async function renderParsed(parsed, options = {}, index = 0) {
   const b = canvas.bounds();
   canvas.translate(-b.x, -b.y);
   const document = validateDocument(
-    createDocument(canvas.elements, { background: ctx.theme.background }),
+    createDocument(canvas.elements, {
+      background: ctx.theme.background,
+      // Only diagrams with nodes and edges that a host can name.
+      ...(canvas.elements.some((el) => el.customData?.excaliplantElement) && {
+        pathColors: pathColors(ctx.theme),
+      }),
+    }),
   );
   return { kind: module.kind, model, document, diagnostics: ctx.diagnostics.toJSON(), pages };
 }
