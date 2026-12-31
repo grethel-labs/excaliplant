@@ -1,11 +1,20 @@
 # Status and badges
 
-A node or group can show a status symbol and a few short badges. They sit at the
-top right corner of the shape, partly over the outline, with the symbol first
-and the badges to its left. They are drawn after everything else and take no
-part in the layout, so a status change moves nothing and never covers a label.
-A row of badges that would reach beyond the left edge of the shape continues in
-a row above it.
+A node or group can show a status symbol and a few short badges. They are
+drawn after everything else and take no part in the layout, so a status change
+moves nothing, and they are placed so that they keep away from labels and titles.
+
+- **Nodes:** the symbol sits on the top line at the top right corner. Badges
+  stand to its left, in the order they were written from left to right. Badges
+  that do not fit within the width of the node continue in rows above it.
+- **Groups:** on the top outline, reaching only a few pixels into the group.
+  For `package` and `folder` they use the space right of the tab. Badges that do
+  not fit before the title or the left edge continue to the right of the symbol.
+- **Icons and ellipses** (`actor`, `interface`, `usecase`, `cloud` and others):
+  the symbol sits on the icon or on the outline, and the badges go to its right
+  so that they do not cover the shape.
+- A badge wider than its shape is cut with an ellipsis. The text alternative
+  keeps the whole text.
 
 ## Statuses
 
@@ -86,10 +95,16 @@ setStatus(svg, "router", null); // no status, also if the scene had one
 `status` is `{ state, text? }` or `null`. It throws a `TypeError` for an SVG that
 is not inline or an invalid status.
 
+The symbols are drawn with `pointer-events: none`, so hover and clicks reach the
+node below them. Two consequences: where a symbol lies outside the shape, a click
+on it hits the background, and the tooltip of a symbol set with `setStatus` is not
+shown (screen readers still read its `aria-label`). A symbol from the scene has
+its tooltip.
+
 `liveStatus: true` is a render option (also in `GraphOptions`). It keeps the
 place of the symbol at every node and group, with the six colours, in
 `customData.excaliplantStatusSlot` and `data-excaliplant-status-slot` on one
-primitive of each node, and moves the badges aside to make room. Without it the
+primitive of each node, and moves the badges aside to make room. The scene bounds include the place, so a symbol is not cut at the edge, even with `padding: 0`, and a later status does not shift the drawing. Without it the
 SVG is smaller and `setStatus` has nothing to attach to. The symbols are drawn
 in an overlay layer appended to the SVG root, so nothing in the drawing changes.
 

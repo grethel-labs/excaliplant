@@ -484,3 +484,184 @@ test("a JSON file with excalidraw output keeps working without marks", async () 
     false,
   );
 });
+
+test("marks never cover a label or title or the marks of another element", async () => {
+  const { GRAPH_DATA_SHAPES } = await import("../src/diagrams/graph/data.mjs");
+  const badges = ["1", "22", "prod", "a long badge text here"];
+  const mark = { status: { state: "warning", text: "w" }, badges };
+  const extent = (e) => {
+    if (!e.points) return { x: e.x, y: e.y, width: e.width, height: e.height };
+    const xs = e.points.map(([px]) => e.x + px);
+    const ys = e.points.map(([, py]) => e.y + py);
+    return {
+      x: Math.min(...xs),
+      y: Math.min(...ys),
+      width: Math.max(...xs) - Math.min(...xs),
+      height: Math.max(...ys) - Math.min(...ys),
+    };
+  };
+  const overlap = (p, q) => {
+    const a = extent(p);
+    const b = extent(q);
+    return (
+      a.x < b.x + b.width - 0.01 &&
+      a.x + a.width > b.x + 0.01 &&
+      a.y < b.y + b.height - 0.01 &&
+      a.y + a.height > b.y + 0.01
+    );
+  };
+  const failures = [];
+  for (const direction of ["TB", "LR"]) {
+    for (const shape of GRAPH_DATA_SHAPES) {
+      // These shapes are always groups: without children they are not leaves.
+      const alwaysGroup = ["package", "folder", "frame"].includes(shape);
+      for (const kind of alwaysGroup ? ["group"] : ["leaf", "group", "leaves"]) {
+        const nodes =
+          kind === "leaf"
+            ? [{ id: "x", label: "Name", shape, ...mark }]
+            : kind === "group"
+              ? [
+                  { id: "x", label: "Name", shape, group: true, ...mark },
+                  { id: "c", label: "Child", parent: "x", status: { state: "ok" }, badges: ["eu"] },
+                ]
+              : [
+                  { id: "x", label: "Name", shape, ...mark },
+                  { id: "y", label: "Other", shape, ...mark },
+                  { id: "z", label: "Third", shape },
+                ];
+        const edges =
+          kind === "leaves"
+            ? [
+                { from: "x", to: "y" },
+                { from: "y", to: "z" },
+              ]
+            : [];
+        let doc;
+        try {
+          doc = (await renderGraph({ version: 1, direction, nodes, edges }, { theme: "plain" }))
+            .excalidraw;
+        } catch (error) {
+          // A shape that cannot be a group says so with the path of the field.
+          if (!(error instanceof GraphDataError)) throw error;
+          continue;
+        }
+        const all = doc.elements;
+        const owner = (e) => e.customData?.excaliplantElement?.id;
+        const labels = all.filter(
+          (e) =>
+            e.type === "text" && !e.customData?.excaliplantMark && e.customData?.excaliplantElement,
+        );
+        const marks = all.filter((e) => e.customData?.excaliplantMark && e.type !== "text");
+        for (const m of marks) {
+          for (const label of labels) {
+            if (overlap(m, label))
+              failures.push(
+                `${direction} ${shape} ${kind}: ${owner(m)} mark covers "${label.text}"`,
+              );
+          }
+          for (const other of marks) {
+            // A port is a 16 px stub: its row of badges can reach the next node's in a tight layout.
+            if (shape !== "port" && owner(other) !== owner(m) && overlap(m, other))
+              failures.push(
+                `${direction} ${shape} ${kind}: marks of ${owner(m)} and ${owner(other)} overlap`,
+              );
+          }
+        }
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+});
+
+test("the reserved slot is where the symbol is drawn, and inside the scene bounds", async () => {
+  const { GRAPH_DATA_SHAPES } = await import("../src/diagrams/graph/data.mjs");
+  for (const shape of GRAPH_DATA_SHAPES) {
+    const nodes = [
+      { id: "x", label: "Name", shape, status: { state: "ok" } },
+      { id: "y", label: "Other", shape },
+    ];
+    const doc = (await renderGraph({ version: 1, nodes }, { theme: "plain", liveStatus: true }))
+      .excalidraw;
+    const slots = doc.elements.filter((e) => e.customData?.excaliplantStatusSlot);
+    const slotOf = (id) =>
+      slots.find((e) => e.customData.excaliplantElement.id === id).customData.excaliplantStatusSlot;
+    // The slot is the centre of the symbol, after the scene was moved to the origin.
+    const disc = doc.elements.find(
+      (e) => e.customData?.excaliplantMark?.kind === "status" && e.customData.excaliplantMark.alt,
+    );
+    const centre =
+      disc.type === "ellipse" ? [disc.x + disc.width / 2, disc.y + disc.height / 2] : null;
+    if (centre) {
+      assert.ok(Math.abs(slotOf("x").x - centre[0]) < 0.02, shape);
+      assert.ok(Math.abs(slotOf("x").y - centre[1]) < 0.02, shape);
+    }
+    // The symbol is near the corner of the shape it belongs to.
+    const own = doc.elements.filter(
+      (e) => e.customData?.excaliplantElement?.id === "x" && !e.customData.excaliplantMark,
+    );
+    const xs = own.flatMap((e) =>
+      e.points ? e.points.map(([px]) => e.x + px) : [e.x, e.x + e.width],
+    );
+    const ys = own.flatMap((e) =>
+      e.points ? e.points.map(([, py]) => e.y + py) : [e.y, e.y + e.height],
+    );
+    const box = { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
+    const { x, y } = slotOf("x");
+    assert.ok(x > (box.l + box.r) / 2 && x <= box.r + 12, `${shape}: right half, x=${x}`);
+    assert.ok(y >= box.t - 12 && y < (box.t + box.b) / 2 + 1, `${shape}: upper half, y=${y}`);
+    // Padding 0 does not cut a symbol that is placed later.
+    const svg = excalidrawToSvg(doc, { padding: 0, embedFont: false });
+    const [w, h] = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg).slice(1).map(Number);
+    const offset = /translate\((-?[\d.]+) (-?[\d.]+)\)/.exec(svg).slice(1).map(Number);
+    for (const id of ["x", "y"]) {
+      const slot = slotOf(id);
+      assert.ok(
+        slot.x - 8 + offset[0] >= 0 && slot.y - 8 + offset[1] >= 0,
+        `${shape} ${id} left/top`,
+      );
+      assert.ok(
+        slot.x + 8 + offset[0] <= w && slot.y + 8 + offset[1] <= h,
+        `${shape} ${id} right/bottom`,
+      );
+    }
+  }
+});
+
+test("badges read in the order they were written, from left to right", async () => {
+  for (const shape of ["rectangle", "actor", "package"]) {
+    const doc = (
+      await renderGraph(
+        {
+          version: 1,
+          nodes: [
+            {
+              id: "x",
+              label: "A node with a wide label",
+              shape,
+              group: shape === "package",
+              badges: ["one", "two", "three"],
+            },
+          ],
+        },
+        { theme: "plain" },
+      )
+    ).excalidraw;
+    const texts = doc.elements
+      .filter((e) => e.type === "text" && e.customData?.excaliplantMark?.kind === "badge")
+      // The row at the symbol first, then the rows above it, each from left to right.
+      .sort((a, b) => b.y - a.y || a.x - b.x)
+      .map((e) => e.text);
+    assert.deepEqual(texts, ["one", "two", "three"], shape);
+  }
+});
+
+test("a badge wider than its shape is cut with an ellipsis and keeps its full text alternative", async () => {
+  const text = "a long badge text here";
+  const doc = (
+    await renderGraph({ version: 1, nodes: [{ id: "x", badges: [text] }] }, { theme: "plain" })
+  ).excalidraw;
+  const shown = doc.elements.find((e) => e.type === "text" && e.customData?.excaliplantMark);
+  assert.match(shown.text, /^a.*…$/);
+  assert.ok(shown.text.length < text.length);
+  assert.ok(doc.elements.some((e) => e.customData?.excaliplantMark?.alt === `Badge: ${text}`));
+});
