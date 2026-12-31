@@ -1086,3 +1086,60 @@ test(
     }
   },
 );
+
+test("a highlighted path adds no tab stop, also in a shadow root", inBrowser, async (t) => {
+  for (const shadow of [false, true]) {
+    const { page, result } = await openPage(t, { hooks: true });
+    await page.evaluate(
+      ({ doc, shadow }) => {
+        if (shadow) {
+          window.diagram.destroy();
+          const host = document.querySelector("main").appendChild(document.createElement("div"));
+          window.diagram = window.kit.mountDiagram(host.attachShadow({ mode: "open" }), doc);
+        }
+        for (const [id, where] of [
+          ["first", "prepend"],
+          ["last", "append"],
+        ]) {
+          const button = document.createElement("button");
+          button.id = id;
+          document.body[where](button);
+        }
+      },
+      { doc: result.excalidraw, shadow },
+    );
+    /** The elements Tab reaches between the two buttons. */
+    const stops = async () => {
+      await page.evaluate(() => document.getElementById("first").focus());
+      const found = [];
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("Tab");
+        const name = await page.evaluate(() => {
+          let el = document.activeElement;
+          while (el.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+          return el.id === "last" ? null : `${el.localName} ${el.getAttribute("aria-label")}`;
+        });
+        if (name === null) return found;
+        found.push(name);
+      }
+      return found;
+    };
+    const without = await stops();
+    assert.ok(without.length > 5);
+    await page.evaluate(() => {
+      window.clear = window.kit.highlightPath(window.diagram.svg, { nodes: ["gw", "core"] });
+    });
+    assert.deepEqual(await stops(), without, shadow ? "shadow root" : "page");
+    // Focus still shows a dimmed element.
+    const opacity = await page.evaluate(async () => {
+      const el = window.diagram.svg.querySelector('[data-excaliplant-key="web"][tabindex]');
+      el.focus();
+      await new Promise((done) => setTimeout(done, 60));
+      const shown = Number(getComputedStyle(el).opacity);
+      el.blur();
+      await new Promise((done) => setTimeout(done, 60));
+      return [shown, Number(getComputedStyle(el).opacity)];
+    });
+    assert.deepEqual(opacity, [0.9, 0.25], shadow ? "shadow root" : "page");
+  }
+});

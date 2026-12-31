@@ -54,8 +54,9 @@ function diffScenes(previous: Scene, next: Scene): SceneDiff;
   policy that blocks inline styles makes the text fall back to another font.
 - `update()` shows a result before it returns, and a promise as soon as it
   resolves. See [overlapping updates](#overlapping-updates).
-- `destroy()` removes the SVG and unbinds its hooks. Clean up your own feature
-  functions and subscriptions as well.
+- `destroy()` removes the SVG, unbinds its hooks and ends
+  [`enableConnect()`](connect.md) on it. Clean up your own feature functions and
+  subscriptions as well.
 - `diffScenes()` compares two scenes by `elements[].id` and works without a DOM.
   It returns scene IDs. `changed` contains every element with different data, also
   if it looks the same. `moved` is a smallest set of elements whose move gives the

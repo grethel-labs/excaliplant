@@ -5,6 +5,7 @@
  */
 
 import { checkPath, createPathIndex, findPath, resolvePath } from "./path_graph.mjs";
+import { COLOR, KINDS, readThemeColors } from "./theme_colors.mjs";
 
 export { findPath };
 
@@ -13,14 +14,7 @@ export { findPath };
 /** @typedef {import("./path_graph.mjs").MissingStep} MissingStep */
 /** @typedef {import("./path_graph.mjs").Found} Found */
 
-/**
- * The colours of one kind of step. `fill` is the line and the symbol, `stroke`
- * the ring around a symbol and `text` the sign inside it.
- * @typedef {object} PathColors
- * @property {string} [fill]
- * @property {string} [stroke]
- * @property {string} [text]
- */
+/** @typedef {import("./theme_colors.mjs").PathColors} PathColors */
 
 /**
  * @typedef {object} PathOptions
@@ -40,27 +34,12 @@ export { findPath };
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const KINDS = ["path", "ok", "failed", "unknown"];
-const COLOR = /^(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent|currentColor)$/;
-const THEME_COLORS = /^(?:(?:path|ok|failed|unknown)=[^,;=]+,[^,;=]+,[^,;=]+;?){1,4}$/;
 const ATTRIBUTE = "data-excaliplant-path";
 const STATE_ATTRIBUTE = "data-excaliplant-path-state";
 const SHAPES = "path, rect, ellipse, polygon, polyline, circle, line";
 /** Highlights of this function, by SVG. */
 const active = new WeakMap();
 let scopes = 0;
-
-/**
- * Colours for a diagram that does not say which theme it was drawn with.
- * Keywords stay readable on light and dark pages.
- * @type {Record<string, Required<PathColors>>}
- */
-const FALLBACK = {
-  path: { fill: "darkorange", stroke: "white", text: "black" },
-  ok: { fill: "seagreen", stroke: "white", text: "white" },
-  failed: { fill: "crimson", stroke: "white", text: "white" },
-  unknown: { fill: "mediumpurple", stroke: "white", text: "black" },
-};
 
 /** @param {SVGSVGElement} svg */
 function checkSvg(svg) {
@@ -106,34 +85,6 @@ function checkOptions(options) {
     }
   }
   return { flow: own(value, "flow") === true, dim, colors };
-}
-
-/**
- * The colours of the theme the diagram was drawn with, then the fallback.
- * @param {SVGSVGElement} svg
- * @param {Record<string, PathColors>} given
- * @returns {Record<string, Required<PathColors>>}
- */
-function readColors(svg, given) {
-  const written = svg.getAttribute("data-excaliplant-path-colors") ?? "";
-  /** @type {Record<string, string[]>} */
-  const theme = {};
-  if (THEME_COLORS.test(written)) {
-    for (const entry of written.split(";")) {
-      const [name, list] = entry.split("=");
-      if (KINDS.includes(name)) theme[name] = list.split(",");
-    }
-  }
-  /** @type {Record<string, Required<PathColors>>} */
-  const out = {};
-  for (const kind of KINDS) {
-    const fromTheme = theme[kind]?.every((color) => COLOR.test(color)) ? theme[kind] : null;
-    const base = fromTheme
-      ? { fill: fromTheme[0], stroke: fromTheme[1], text: fromTheme[2] }
-      : FALLBACK[kind];
-    out[kind] = { ...base, ...given[kind] };
-  }
-  return out;
 }
 
 /**
@@ -339,10 +290,14 @@ export function highlightPath(svg, path, options) {
 
   /** @param {Event} event */
   function focus(event) {
-    focused =
+    const next = nameOf(
       event.type === "focusin"
-        ? nameOf(event.target)
-        : nameOf(/** @type {FocusEvent} */ (event).relatedTarget);
+        ? event.composedPath()[0]
+        : /** @type {FocusEvent} */ (event).relatedTarget,
+    );
+    // Focus elsewhere in the page changes nothing here.
+    if (next === focused) return;
+    focused = next;
     syncReveal();
   }
 
@@ -533,7 +488,7 @@ export function highlightPath(svg, path, options) {
     sheet.textContent = style();
     layer.append(sheet);
     insertLayer(layer);
-    const palette = readColors(svg, given);
+    const palette = readThemeColors(svg, given);
     const motionOk = flow && !motion?.matches;
     symbols = [];
 
@@ -870,8 +825,11 @@ export function highlightPath(svg, path, options) {
   svg.addEventListener("excaliplant:update", refresh);
   svg.addEventListener("pointerover", pointer);
   svg.addEventListener("pointerout", pointer);
-  svg.addEventListener("focusin", focus);
-  svg.addEventListener("focusout", focus);
+  // Not on the SVG: Chrome makes an SVG element with a focus listener a tab stop.
+  const root = svg.getRootNode();
+  const focusRoot = root instanceof view.ShadowRoot ? root : page;
+  focusRoot.addEventListener("focusin", focus);
+  focusRoot.addEventListener("focusout", focus);
   motion?.addEventListener?.("change", refresh);
   // Hooks show and hide their variants with `display`, and `setStatus()` the
   // symbols of the scene. It also adds its own.
@@ -900,8 +858,8 @@ export function highlightPath(svg, path, options) {
     svg.removeEventListener("excaliplant:update", refresh);
     svg.removeEventListener("pointerover", pointer);
     svg.removeEventListener("pointerout", pointer);
-    svg.removeEventListener("focusin", focus);
-    svg.removeEventListener("focusout", focus);
+    focusRoot.removeEventListener("focusin", focus);
+    focusRoot.removeEventListener("focusout", focus);
     motion?.removeEventListener?.("change", refresh);
     watcher.disconnect();
     sizes?.disconnect();
