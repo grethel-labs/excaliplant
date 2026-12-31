@@ -254,7 +254,7 @@ const result = await render(source);
 const svg = await result.toSvg({ fontUrl: "/assets/Excalifont-Regular.woff2" });
 ```
 
-Node keeps reading the font from disk and `toPng()` keeps working there.
+Rollup needs `@rollup/plugin-node-resolve` with `browser: true` (and `@rollup/plugin-commonjs` for ELK), like for any package with a `browser` condition. Node keeps reading the font from disk and `toPng()` keeps working there.
 
 ### Target aspect ratio
 
