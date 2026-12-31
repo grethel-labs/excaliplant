@@ -4,7 +4,7 @@
   "source": "https://github.com/grethel-labs/excaliplant",
   "elements": [
     {
-      "id": "1wv35pa-1",
+      "id": "2bk1td-n-input-1",
       "type": "rectangle",
       "x": 0,
       "y": 62.5,
@@ -19,26 +19,32 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-0"
+        "2bk1td-n-input-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 360773911,
+      "seed": 1852949477,
       "version": 1,
-      "versionNonce": 385493626,
+      "versionNonce": 978390053,
       "isDeleted": false,
       "boundElements": [
         {
-          "id": "1wv35pa-u",
+          "id": "2bk1td-e-n-input-n-source-1-0",
           "type": "arrow"
         }
       ],
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "input"
+        }
+      }
     },
     {
-      "id": "1wv35pa-2",
+      "id": "2bk1td-n-input-2",
       "type": "rectangle",
       "x": 99.87,
       "y": 70.5,
@@ -53,21 +59,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-0"
+        "2bk1td-n-input-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1456426386,
+      "seed": 197450574,
       "version": 1,
-      "versionNonce": 634780967,
+      "versionNonce": 323808065,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "input"
+        }
+      }
     },
     {
-      "id": "1wv35pa-3",
+      "id": "2bk1td-n-input-3",
       "type": "rectangle",
       "x": 95.87,
       "y": 73.5,
@@ -82,21 +94,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-0"
+        "2bk1td-n-input-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1150042465,
+      "seed": 1822359574,
       "version": 1,
-      "versionNonce": 1804422057,
+      "versionNonce": 883502326,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "input"
+        }
+      }
     },
     {
-      "id": "1wv35pa-4",
+      "id": "2bk1td-n-input-4",
       "type": "rectangle",
       "x": 95.87,
       "y": 79.5,
@@ -111,21 +129,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-0"
+        "2bk1td-n-input-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1592733997,
+      "seed": 704077154,
       "version": 1,
-      "versionNonce": 1000674778,
+      "versionNonce": 939261970,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "input"
+        }
+      }
     },
     {
-      "id": "1wv35pa-5",
+      "id": "2bk1td-n-input-5",
       "type": "text",
       "x": 12,
       "y": 74.5,
@@ -140,18 +164,24 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-0"
+        "2bk1td-n-input-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1123397564,
+      "seed": 1664015148,
       "version": 1,
-      "versionNonce": 1309066152,
+      "versionNonce": 549151896,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "input"
+        }
+      },
       "text": "PlantUML",
       "fontSize": 16,
       "fontFamily": 5,
@@ -163,7 +193,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "1wv35pa-7",
+      "id": "2bk1td-n-source-1",
       "type": "rectangle",
       "x": 185.87,
       "y": 52.5,
@@ -178,30 +208,36 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-6"
+        "2bk1td-n-source-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1991921413,
+      "seed": 918947222,
       "version": 1,
-      "versionNonce": 1446638297,
+      "versionNonce": 142336519,
       "isDeleted": false,
       "boundElements": [
         {
-          "id": "1wv35pa-u",
+          "id": "2bk1td-e-n-input-n-source-1-0",
           "type": "arrow"
         },
         {
-          "id": "1wv35pa-v",
+          "id": "2bk1td-e-n-source-n-parser-1-0",
           "type": "arrow"
         }
       ],
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "source"
+        }
+      }
     },
     {
-      "id": "1wv35pa-8",
+      "id": "2bk1td-n-source-2",
       "type": "rectangle",
       "x": 380.34,
       "y": 60.5,
@@ -216,21 +252,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-6"
+        "2bk1td-n-source-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1839534800,
+      "seed": 982661845,
       "version": 1,
-      "versionNonce": 323094516,
+      "versionNonce": 811385984,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "source"
+        }
+      }
     },
     {
-      "id": "1wv35pa-9",
+      "id": "2bk1td-n-source-3",
       "type": "rectangle",
       "x": 376.34,
       "y": 63.5,
@@ -245,21 +287,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-6"
+        "2bk1td-n-source-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1267945744,
+      "seed": 1628390242,
       "version": 1,
-      "versionNonce": 1386113384,
+      "versionNonce": 1320116570,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "source"
+        }
+      }
     },
     {
-      "id": "1wv35pa-a",
+      "id": "2bk1td-n-source-4",
       "type": "rectangle",
       "x": 376.34,
       "y": 69.5,
@@ -274,21 +322,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-6"
+        "2bk1td-n-source-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 694644216,
+      "seed": 179660570,
       "version": 1,
-      "versionNonce": 75752064,
+      "versionNonce": 126777779,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "source"
+        }
+      }
     },
     {
-      "id": "1wv35pa-b",
+      "id": "2bk1td-n-source-5",
       "type": "text",
       "x": 197.87,
       "y": 64.5,
@@ -303,18 +357,24 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-6"
+        "2bk1td-n-source-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 343396317,
+      "seed": 1248793917,
       "version": 1,
-      "versionNonce": 1068310418,
+      "versionNonce": 566046955,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "source"
+        }
+      },
       "text": "Aufbereitung\nBlöcke · Präprozessor",
       "fontSize": 16,
       "fontFamily": 5,
@@ -326,7 +386,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "1wv35pa-d",
+      "id": "2bk1td-n-parser-1",
       "type": "rectangle",
       "x": 466.34,
       "y": 52.5,
@@ -341,30 +401,36 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-c"
+        "2bk1td-n-parser-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1950779154,
+      "seed": 151080089,
       "version": 1,
-      "versionNonce": 126997064,
+      "versionNonce": 1578421716,
       "isDeleted": false,
       "boundElements": [
         {
-          "id": "1wv35pa-v",
+          "id": "2bk1td-e-n-source-n-parser-1-0",
           "type": "arrow"
         },
         {
-          "id": "1wv35pa-w",
+          "id": "2bk1td-e-n-parser-n-draw-1-0",
           "type": "arrow"
         }
       ],
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "parser"
+        }
+      }
     },
     {
-      "id": "1wv35pa-e",
+      "id": "2bk1td-n-parser-2",
       "type": "rectangle",
       "x": 646.61,
       "y": 60.5,
@@ -379,21 +445,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-c"
+        "2bk1td-n-parser-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1088529481,
+      "seed": 1154790388,
       "version": 1,
-      "versionNonce": 832381756,
+      "versionNonce": 1821522478,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "parser"
+        }
+      }
     },
     {
-      "id": "1wv35pa-f",
+      "id": "2bk1td-n-parser-3",
       "type": "rectangle",
       "x": 642.61,
       "y": 63.5,
@@ -408,21 +480,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-c"
+        "2bk1td-n-parser-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 364056408,
+      "seed": 2126804674,
       "version": 1,
-      "versionNonce": 1053645133,
+      "versionNonce": 2004926726,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "parser"
+        }
+      }
     },
     {
-      "id": "1wv35pa-g",
+      "id": "2bk1td-n-parser-4",
       "type": "rectangle",
       "x": 642.61,
       "y": 69.5,
@@ -437,21 +515,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-c"
+        "2bk1td-n-parser-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 136841215,
+      "seed": 1666342181,
       "version": 1,
-      "versionNonce": 2141303047,
+      "versionNonce": 1199978483,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "parser"
+        }
+      }
     },
     {
-      "id": "1wv35pa-h",
+      "id": "2bk1td-n-parser-5",
       "type": "text",
       "x": 478.34,
       "y": 64.5,
@@ -466,18 +550,24 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-c"
+        "2bk1td-n-parser-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 483796543,
+      "seed": 511336746,
       "version": 1,
-      "versionNonce": 1447709494,
+      "versionNonce": 1594478742,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "parser"
+        }
+      },
       "text": "Typwahl und Parser\nModell + Metadaten",
       "fontSize": 16,
       "fontFamily": 5,
@@ -489,7 +579,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "1wv35pa-j",
+      "id": "2bk1td-n-draw-1",
       "type": "rectangle",
       "x": 732.61,
       "y": 52.5,
@@ -504,30 +594,36 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-i"
+        "2bk1td-n-draw-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 568769060,
+      "seed": 1618150775,
       "version": 1,
-      "versionNonce": 443448079,
+      "versionNonce": 1862776982,
       "isDeleted": false,
       "boundElements": [
         {
-          "id": "1wv35pa-w",
+          "id": "2bk1td-e-n-parser-n-draw-1-0",
           "type": "arrow"
         },
         {
-          "id": "1wv35pa-x",
+          "id": "2bk1td-e-n-draw-n-scene-1-0",
           "type": "arrow"
         }
       ],
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "draw"
+        }
+      }
     },
     {
-      "id": "1wv35pa-k",
+      "id": "2bk1td-n-draw-2",
       "type": "rectangle",
       "x": 908.59,
       "y": 60.5,
@@ -542,21 +638,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-i"
+        "2bk1td-n-draw-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1532263259,
+      "seed": 1047196034,
       "version": 1,
-      "versionNonce": 823632344,
+      "versionNonce": 1375278563,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "draw"
+        }
+      }
     },
     {
-      "id": "1wv35pa-l",
+      "id": "2bk1td-n-draw-3",
       "type": "rectangle",
       "x": 904.59,
       "y": 63.5,
@@ -571,21 +673,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-i"
+        "2bk1td-n-draw-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 44122655,
+      "seed": 596763646,
       "version": 1,
-      "versionNonce": 1111075221,
+      "versionNonce": 2047803545,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "draw"
+        }
+      }
     },
     {
-      "id": "1wv35pa-m",
+      "id": "2bk1td-n-draw-4",
       "type": "rectangle",
       "x": 904.59,
       "y": 69.5,
@@ -600,21 +708,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-i"
+        "2bk1td-n-draw-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1676583730,
+      "seed": 2078746186,
       "version": 1,
-      "versionNonce": 516080678,
+      "versionNonce": 341856875,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "draw"
+        }
+      }
     },
     {
-      "id": "1wv35pa-n",
+      "id": "2bk1td-n-draw-5",
       "type": "text",
       "x": 744.61,
       "y": 64.5,
@@ -629,18 +743,24 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-i"
+        "2bk1td-n-draw-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 177817243,
+      "seed": 1656114592,
       "version": 1,
-      "versionNonce": 343723184,
+      "versionNonce": 1498110562,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "draw"
+        }
+      },
       "text": "Layout und Canvas\nGeometrie + Theme",
       "fontSize": 16,
       "fontFamily": 5,
@@ -652,7 +772,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "1wv35pa-p",
+      "id": "2bk1td-n-scene-1",
       "type": "rectangle",
       "x": 994.59,
       "y": 52.5,
@@ -667,26 +787,32 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-o"
+        "2bk1td-n-scene-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1670645090,
+      "seed": 2018050857,
       "version": 1,
-      "versionNonce": 383333766,
+      "versionNonce": 2091896721,
       "isDeleted": false,
       "boundElements": [
         {
-          "id": "1wv35pa-x",
+          "id": "2bk1td-e-n-draw-n-scene-1-0",
           "type": "arrow"
         }
       ],
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "scene"
+        }
+      }
     },
     {
-      "id": "1wv35pa-q",
+      "id": "2bk1td-n-scene-2",
       "type": "rectangle",
       "x": 1154,
       "y": 60.5,
@@ -701,21 +827,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-o"
+        "2bk1td-n-scene-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 3172962,
+      "seed": 247807553,
       "version": 1,
-      "versionNonce": 999724477,
+      "versionNonce": 535803430,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "scene"
+        }
+      }
     },
     {
-      "id": "1wv35pa-r",
+      "id": "2bk1td-n-scene-3",
       "type": "rectangle",
       "x": 1150,
       "y": 63.5,
@@ -730,21 +862,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-o"
+        "2bk1td-n-scene-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 461202487,
+      "seed": 1966966557,
       "version": 1,
-      "versionNonce": 1493022592,
+      "versionNonce": 1224322118,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "scene"
+        }
+      }
     },
     {
-      "id": "1wv35pa-s",
+      "id": "2bk1td-n-scene-4",
       "type": "rectangle",
       "x": 1150,
       "y": 69.5,
@@ -759,21 +897,27 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-o"
+        "2bk1td-n-scene-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1874975279,
+      "seed": 897415152,
       "version": 1,
-      "versionNonce": 19479968,
+      "versionNonce": 1529467720,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
-      "locked": false
+      "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "scene"
+        }
+      }
     },
     {
-      "id": "1wv35pa-t",
+      "id": "2bk1td-n-scene-5",
       "type": "text",
       "x": 1006.59,
       "y": 64.5,
@@ -788,18 +932,24 @@
       "roughness": 0,
       "opacity": 100,
       "groupIds": [
-        "1wv35pa-o"
+        "2bk1td-n-scene-0"
       ],
       "frameId": null,
       "roundness": null,
-      "seed": 1958243548,
+      "seed": 1823713076,
       "version": 1,
-      "versionNonce": 1235629850,
+      "versionNonce": 677190456,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "node",
+          "id": "scene"
+        }
+      },
       "text": "Excalidraw-Szene\nSVG → PNG",
       "fontSize": 16,
       "fontFamily": 5,
@@ -811,7 +961,7 @@
       "lineHeight": 1.25
     },
     {
-      "id": "1wv35pa-u",
+      "id": "2bk1td-e-n-input-n-source-1-0",
       "type": "arrow",
       "x": 121.87,
       "y": 84.5,
@@ -828,14 +978,22 @@
       "groupIds": [],
       "frameId": null,
       "roundness": null,
-      "seed": 1821040858,
+      "seed": 1475920879,
       "version": 1,
-      "versionNonce": 466761402,
+      "versionNonce": 1292424971,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "edge",
+          "id": "input->source#1",
+          "from": "input",
+          "to": "source"
+        }
+      },
       "points": [
         [
           0,
@@ -848,12 +1006,12 @@
       ],
       "lastCommittedPoint": null,
       "startBinding": {
-        "elementId": "1wv35pa-1",
+        "elementId": "2bk1td-n-input-1",
         "focus": 0,
         "gap": 4
       },
       "endBinding": {
-        "elementId": "1wv35pa-7",
+        "elementId": "2bk1td-n-source-1",
         "focus": 0,
         "gap": 4
       },
@@ -862,7 +1020,7 @@
       "elbowed": false
     },
     {
-      "id": "1wv35pa-v",
+      "id": "2bk1td-e-n-source-n-parser-1-0",
       "type": "arrow",
       "x": 402.34,
       "y": 84.5,
@@ -879,14 +1037,22 @@
       "groupIds": [],
       "frameId": null,
       "roundness": null,
-      "seed": 1003331872,
+      "seed": 1109086340,
       "version": 1,
-      "versionNonce": 209429784,
+      "versionNonce": 721829587,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "edge",
+          "id": "source->parser#1",
+          "from": "source",
+          "to": "parser"
+        }
+      },
       "points": [
         [
           0,
@@ -899,12 +1065,12 @@
       ],
       "lastCommittedPoint": null,
       "startBinding": {
-        "elementId": "1wv35pa-7",
+        "elementId": "2bk1td-n-source-1",
         "focus": 0,
         "gap": 4
       },
       "endBinding": {
-        "elementId": "1wv35pa-d",
+        "elementId": "2bk1td-n-parser-1",
         "focus": 0,
         "gap": 4
       },
@@ -913,7 +1079,7 @@
       "elbowed": false
     },
     {
-      "id": "1wv35pa-w",
+      "id": "2bk1td-e-n-parser-n-draw-1-0",
       "type": "arrow",
       "x": 668.61,
       "y": 84.5,
@@ -930,14 +1096,22 @@
       "groupIds": [],
       "frameId": null,
       "roundness": null,
-      "seed": 612632334,
+      "seed": 1151457975,
       "version": 1,
-      "versionNonce": 1175982144,
+      "versionNonce": 497889024,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "edge",
+          "id": "parser->draw#1",
+          "from": "parser",
+          "to": "draw"
+        }
+      },
       "points": [
         [
           0,
@@ -950,12 +1124,12 @@
       ],
       "lastCommittedPoint": null,
       "startBinding": {
-        "elementId": "1wv35pa-d",
+        "elementId": "2bk1td-n-parser-1",
         "focus": 0,
         "gap": 4
       },
       "endBinding": {
-        "elementId": "1wv35pa-j",
+        "elementId": "2bk1td-n-draw-1",
         "focus": 0,
         "gap": 4
       },
@@ -964,7 +1138,7 @@
       "elbowed": false
     },
     {
-      "id": "1wv35pa-x",
+      "id": "2bk1td-e-n-draw-n-scene-1-0",
       "type": "arrow",
       "x": 930.59,
       "y": 84.5,
@@ -981,14 +1155,22 @@
       "groupIds": [],
       "frameId": null,
       "roundness": null,
-      "seed": 1571387595,
+      "seed": 705426513,
       "version": 1,
-      "versionNonce": 960812228,
+      "versionNonce": 594902587,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
       "link": null,
       "locked": false,
+      "customData": {
+        "excaliplantElement": {
+          "kind": "edge",
+          "id": "draw->scene#1",
+          "from": "draw",
+          "to": "scene"
+        }
+      },
       "points": [
         [
           0,
@@ -1001,12 +1183,12 @@
       ],
       "lastCommittedPoint": null,
       "startBinding": {
-        "elementId": "1wv35pa-j",
+        "elementId": "2bk1td-n-draw-1",
         "focus": 0,
         "gap": 4
       },
       "endBinding": {
-        "elementId": "1wv35pa-p",
+        "elementId": "2bk1td-n-scene-1",
         "focus": 0,
         "gap": 4
       },
@@ -1015,7 +1197,7 @@
       "elbowed": false
     },
     {
-      "id": "1wv35pa-y",
+      "id": "2bk1td-title-0",
       "type": "text",
       "x": 518.31,
       "y": 0,
@@ -1032,9 +1214,9 @@
       "groupIds": [],
       "frameId": null,
       "roundness": null,
-      "seed": 874348032,
+      "seed": 1256742469,
       "version": 1,
-      "versionNonce": 1137884706,
+      "versionNonce": 1485978826,
       "isDeleted": false,
       "boundElements": null,
       "updated": 1,
