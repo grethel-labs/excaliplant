@@ -404,13 +404,16 @@ export function bindHooks(svg) {
   }
 
   let listeningForButtons = false;
+  // Not on the SVG: Chrome makes an SVG element with a focus listener a tab stop.
+  const root = svg.getRootNode?.();
+  const focusRoot = view.ShadowRoot && root instanceof view.ShadowRoot ? root : svg.ownerDocument;
   /** Presses matter only while there are buttons. */
   function listenForButtons() {
     if (listeningForButtons === hasButtons) return;
     listeningForButtons = hasButtons;
     const method = hasButtons ? "addEventListener" : "removeEventListener";
     svg[method]("pointerdown", pointerdown);
-    svg[method]("focusout", focusout);
+    focusRoot[method]("focusout", focusout);
     view[method]("pointerup", releasePointer, true);
     view[method]("pointercancel", releasePointer, true);
     view[method]("blur", releaseAll);

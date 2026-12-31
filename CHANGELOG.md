@@ -39,6 +39,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Fixed
 
+- Button hooks (`click-mode:button`) no longer make the SVG itself a tab stop in Chrome.
 - Check the numbers of imported Excalidraw documents before rendering them, and limit hachure lines on very large shapes.
 - Document element tooltips in the README and a dedicated specification, with a standalone Playground example.
 - Gantt dependency arrows and other diagram connectors follow the selected sketch style while keeping their routes and endpoints.

@@ -288,6 +288,10 @@ package "Outer" as outer {
     });
     const outer = page.getByRole("button", { name: "Outer", exact: true });
     const inner = page.getByRole("button", { name: "Inner", exact: true });
+    // The first Tab reaches a hook, not the SVG around it.
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute("role")), "button");
+    await page.evaluate(() => document.activeElement.blur());
     const surface = result.excalidraw.elements.find(
       (element) =>
         element.type === "rectangle" && element.customData?.excaliplantHook?.id === "outer",
