@@ -204,5 +204,8 @@ export function statusAlt({ state, text }) {
  * @typedef {object} MarkAnchor
  * @property {number} x Centre of the status symbol.
  * @property {number} y
- * @property {number} [limit] Left edge of the shape. A badge that would reach beyond it starts a new row above.
+ * @property {number} [limit] Where badges on the left of the symbol must stop: the left edge of the shape, or the right end of a title. A badge that would reach beyond it moves to a row above, or with `spill` to the right of the symbol.
+ * @property {"left" | "right"} [badges] Which side of the symbol the badges take. Default `left`. Icons and ellipses take `right`, so the badges do not cover them.
+ * @property {number} [maxWidth] Widest badge. A longer text is cut with an ellipsis, and the text alternative keeps all of it. Default 140.
+ * @property {boolean} [spill] Continue to the right of the symbol instead of in a row above. For groups, whose titles lie above them.
  */

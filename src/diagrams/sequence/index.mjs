@@ -219,8 +219,13 @@ function drawSequence(laid, c) {
           if (!it.foot) {
             const [iw] = it.icon ?? [0];
             const corner = it.icon
-              ? { x: it.x + (it.w + iw) / 2, y: it.y, limit: it.x + (it.w - iw) / 2 }
-              : { x: it.x + it.w - 3, y: it.y, limit: it.x };
+              ? {
+                  x: it.x + (it.w + iw) / 2 + 2,
+                  y: it.y,
+                  badges: /** @type {const} */ ("right"),
+                  maxWidth: Math.max(48, it.w),
+                }
+              : { x: it.x + it.w - 3, y: it.y, limit: it.x, maxWidth: Math.max(48, it.w) };
             drawMarks(c, p.id, corner, c.elements[start]);
           }
         });

@@ -212,6 +212,18 @@ function bounds(elements, hooks) {
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (const e of elements) {
+    const slot = e.customData?.excaliplantStatusSlot;
+    if (Number.isFinite(slot?.x) && Number.isFinite(slot?.y)) {
+      for (const [dx, dy] of [
+        [-10, -10],
+        [10, 10],
+      ]) {
+        minX = Math.min(minX, slot.x + dx);
+        minY = Math.min(minY, slot.y + dy);
+        maxX = Math.max(maxX, slot.x + dx);
+        maxY = Math.max(maxY, slot.y + dy);
+      }
+    }
     const pts = e.points
       ? e.points.map((/** @type {number[]} */ p) => [e.x + p[0], e.y + p[1]])
       : [

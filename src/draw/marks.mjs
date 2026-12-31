@@ -121,9 +121,32 @@ function drawStatus(canvas, state, anchor) {
   }
 }
 
+/** Widest badge when the shape does not say otherwise. */
+const DEFAULT_MAX_BADGE = 140;
+
+/** @param {string} text */
+const measure = (text) => layoutText(text, { fontSize: BADGE_FONT, literal: true }).width;
+
 /**
- * Badges in a row that grows to the left of the symbol. A badge that would
- * reach beyond the left edge of the shape starts a row above it.
+ * The text, or its start and an ellipsis if it is wider than `width`. The full
+ * text stays in the text alternative.
+ * @param {string} text
+ * @param {number} width
+ */
+function fitText(text, width) {
+  if (measure(text) <= width) return text;
+  let end = text.length;
+  while (end > 1 && measure(`${text.slice(0, end)}\u2026`) > width) end--;
+  return `${text.slice(0, end).trimEnd()}\u2026`;
+}
+
+/**
+ * Place the badges, in the order they were written from left to right.
+ * - Badges on the left (the default): they end at the symbol. The first ones that fit stand there,
+ *   the next ones in rows above the shape, or with `spill` continues to the
+ *   right of the symbol, so that nothing wraps onto a title.
+ * - Badges on the right: they start after the symbol. Used where the left is the shape,
+ *   such as an icon.
  * @param {Canvas} canvas
  * @param {string[]} texts
  * @param {MarkAnchor} anchor
@@ -131,23 +154,71 @@ function drawStatus(canvas, state, anchor) {
  */
 function drawBadges(canvas, texts, anchor, afterSymbol) {
   const s = roleStyle(canvas.theme, "badge");
-  const rowEnd = anchor.x + STATUS_SIZE / 2;
-  let row = 0;
-  let cursor = afterSymbol ? anchor.x - SYMBOL_REACH - MARK_GAP : rowEnd;
-  let first = true;
-  for (const text of texts) {
-    const width = Math.max(
-      BADGE_HEIGHT,
-      layoutText(text, { fontSize: BADGE_FONT, literal: true }).width + 10,
-    );
-    if (!first && anchor.limit !== undefined && cursor - width < anchor.limit) {
-      row++;
-      cursor = rowEnd;
+  const cap = anchor.maxWidth ?? DEFAULT_MAX_BADGE;
+  const shown = texts.map((text) => fitText(text, cap - 10));
+  const widths = shown.map((text) => Math.max(BADGE_HEIGHT, measure(text) + 10));
+  const reach = afterSymbol ? SYMBOL_REACH + MARK_GAP : 0;
+  const half = STATUS_SIZE / 2;
+  /** @type {{ index: number, left: number, row: number }[]} */
+  const placed = [];
+  /** Place texts[from..to) in one row, from `start` towards the right. */
+  const row = (
+    /** @type {number} */ from,
+    /** @type {number} */ to,
+    /** @type {number} */ start,
+    /** @type {number} */ at,
+  ) => {
+    let x = start;
+    for (let i = from; i < to; i++) {
+      placed.push({ index: i, left: x, row: at });
+      x += widths[i] + MARK_GAP;
     }
-    first = false;
-    const left = cursor - width;
-    const cy = anchor.y - row * ROW_STEP;
-    canvas.markPart({ kind: "badge", alt: `Badge: ${text}` }, () => {
+  };
+  const total = (/** @type {number} */ from, /** @type {number} */ to) =>
+    widths.slice(from, to).reduce((sum, w) => sum + w + MARK_GAP, 0);
+  if (anchor.badges === "right") {
+    // From the symbol to the right. What does not fit before the end continues in a row above.
+    const stop = anchor.limit ?? Infinity;
+    let from = 0;
+    let at = 0;
+    let start = anchor.x + (afterSymbol ? reach : -half);
+    while (from < texts.length) {
+      let to = from + 1;
+      while (to < texts.length && start + total(from, to + 1) - MARK_GAP <= stop) to++;
+      row(from, to, start, at);
+      from = to;
+      at++;
+      start = anchor.x - half;
+    }
+  } else {
+    const end = afterSymbol ? anchor.x - reach : anchor.x + half;
+    const limit = anchor.limit ?? -Infinity;
+    if (anchor.spill) {
+      // The first badges that fit stand left of the symbol, the others follow on its right.
+      let k = 0;
+      while (k < texts.length && total(0, k + 1) <= end - limit + MARK_GAP) k++;
+      row(0, k, end - total(0, k) + MARK_GAP, 0);
+      row(k, texts.length, anchor.x + (afterSymbol ? reach : half + MARK_GAP), 0);
+    } else {
+      // The first badges stand at the symbol, the next ones in rows above it.
+      let from = 0;
+      let at = 0;
+      let rowEnd = end;
+      while (from < texts.length) {
+        let to = from + 1;
+        while (to < texts.length && total(from, to + 1) <= rowEnd - limit + MARK_GAP) to++;
+        row(from, to, rowEnd - total(from, to) + MARK_GAP, at);
+        from = to;
+        at++;
+        rowEnd = anchor.x + half;
+      }
+    }
+  }
+  for (const { index, left, row: at } of placed.sort((a, b) => a.index - b.index)) {
+    const width = widths[index];
+    const text = shown[index];
+    const cy = anchor.y - at * ROW_STEP;
+    canvas.markPart({ kind: "badge", alt: `Badge: ${texts[index]}` }, () => {
       canvas.rect(left, cy - BADGE_HEIGHT / 2, width, BADGE_HEIGHT, {
         fill: s.fill,
         fillStyle: "solid",
@@ -163,6 +234,5 @@ function drawBadges(canvas, texts, anchor, afterSymbol) {
         width: width - 10,
       });
     });
-    cursor = left - MARK_GAP;
   }
 }

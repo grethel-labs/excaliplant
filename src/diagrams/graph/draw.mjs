@@ -129,25 +129,35 @@ export function drawGraph(model, canvas) {
 }
 
 /**
- * Where the status of a node or group sits: on the outline at the top right
- * corner of its shape, a little inside, centred on the top line.
+ * Where the status of a node or group sits.
+ * - Leaves: on the top line at the top right corner, a little inside. Badges go left,
+ *   and a row that is too wide continues in a row above.
+ * - Groups: on the top outline, reaching a few pixels into the group, so that the marks
+ *   keep away from the title and from the marks of nodes inside. Badges that do not fit
+ *   before the title or the left edge continue to the right of the symbol.
+ * - Icons and ellipses: on the corner of the icon or on the outline at 45 degrees, with
+ *   the badges on the right so that they do not cover the shape.
  * @param {GraphNode} node
  * @returns {import("../../draw/status.mjs").MarkAnchor}
  */
 export function markAnchor(node) {
+  return { ...placeMarks(node), maxWidth: Math.max(80, node.width) };
+}
+
+/** @param {GraphNode} node @returns {import("../../draw/status.mjs").MarkAnchor} */
+function placeMarks(node) {
   const { x, y, width: w, height: h } = node;
   const geo = node.data.geo;
   const inset = 3;
+  /** Groups: how far above their top line the marks are centred, so that they reach 2 px into the group. */
+  const lift = 6;
   if (geo?.placement === "below") {
-    // The shape is the icon above the label.
     const [iw] = geo.icon;
     const left = x + (w - iw) / 2;
-    // Icons are small: the symbol sits on their corner and covers little of them.
-    return { x: left + iw, y, limit: left };
+    return { x: left + iw + 2, y, badges: "right", limit: x + w + STATUS_SIZE / 2 };
   }
-  if (node.shape === "diamond") {
-    return { x: x + w * 0.75, y: y + h * 0.25, limit: x };
-  }
+  if (node.shape === "diamond")
+    return { x: x + w * 0.75, y: y + h * 0.25, badges: "right", limit: x + w + STATUS_SIZE / 2 };
   if (
     node.shape === "usecase" ||
     node.shape === "circle" ||
@@ -156,20 +166,36 @@ export function markAnchor(node) {
   ) {
     // The point of the ellipse at 45 degrees. The corner of its box is far off the line.
     const quarter = Math.SQRT1_2 / 2;
-    return { x: x + w / 2 + w * quarter, y: y + h / 2 - h * quarter, limit: x };
+    return {
+      x: x + w / 2 + w * quarter,
+      y: y + h / 2 - h * quarter,
+      badges: "right",
+      limit: x + w + STATUS_SIZE / 2,
+    };
   }
   if (node.container) {
-    // On the corner itself, so that it keeps away from the marks of nodes inside.
-    const top =
-      node.shape === "package" || node.shape === "folder" ? y + (geo?.headerHeight ?? 0) : y;
-    return { x: x + w, y: top, limit: x };
+    if (node.shape === "package" || node.shape === "folder") {
+      // The free space right of the tab, on the line of the body.
+      return {
+        x: x + w,
+        y: y + (geo?.headerHeight ?? 0) - lift,
+        limit: x + tabWidth(node) + 6,
+        spill: true,
+      };
+    }
+    if (node.shape === "frame" && geo?.blocks?.length) {
+      const tag = Math.max(...geo.blocks.map((/** @type {any} */ b) => b.width)) + 20 + 8;
+      return { x: x + w, y: y - lift, limit: x + tag + 6, spill: true };
+    }
+    return { x: x + w, y: y - lift, limit: x, spill: true };
   }
   if (geo?.generics) {
     // The type parameter box sticks out of the top right corner.
     const gw = geo.generics.width + 10;
     return { x: x + w - gw - STATUS_SIZE / 2 - 2, y, limit: x };
   }
-  return { x: x + w - inset, y, limit: x };
+  // A tiny node, such as a port, lets a row reach a little beyond its left edge.
+  return { x: x + w - inset, y, limit: Math.min(x, x + w - 96) };
 }
 
 /**

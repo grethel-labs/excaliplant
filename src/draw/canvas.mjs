@@ -127,6 +127,9 @@ function cyclicHooks(parents) {
   return cyclic;
 }
 
+/** Space the symbol of a status takes around its centre. */
+const SLOT_REACH = 10;
+
 /** @public */
 export class Canvas {
   /**
@@ -840,6 +843,14 @@ export class Canvas {
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const e of elements) {
+      // The place kept for a status symbol belongs to the scene.
+      const slot = e.customData?.excaliplantStatusSlot;
+      if (slot) {
+        minX = Math.min(minX, slot.x - SLOT_REACH);
+        minY = Math.min(minY, slot.y - SLOT_REACH);
+        maxX = Math.max(maxX, slot.x + SLOT_REACH);
+        maxY = Math.max(maxY, slot.y + SLOT_REACH);
+      }
       if (e.points) {
         for (const [px, py] of e.points) {
           minX = Math.min(minX, e.x + px);
