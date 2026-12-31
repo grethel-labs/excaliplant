@@ -61,6 +61,11 @@ goes another way, because ELK cannot fix coordinates:
 3. `src/diagrams/graph/router.mjs` finds orthogonal routes for new edges and for
    those that no longer fit.
 
+Both choose by cost. `test/stable-layout-quality.test.mjs` adds up what makes a
+drawing hard to read over many random edits: merged lines, crossings, covered
+labels and titles, moved nodes and more. A new rule or another weight has to
+show there, and one that does not is not worth its code.
+
 The placement counts its work instead of measuring time (`ARRANGE_LIMITS`), so
 the result does not depend on the machine. If it needs too much, or finds no
 place or route, ELK lays out the whole diagram and a diagnostic says why.

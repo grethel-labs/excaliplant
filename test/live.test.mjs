@@ -807,6 +807,48 @@ test("several diagrams live in one page and one in a shadow root", inBrowser, as
   );
 });
 
+test("a host with its own zoom can follow growth at the top and left", inBrowser, async (t) => {
+  const page = await openPage(t);
+  const source = (more) => `@startuml\nnode A\nnode B\nA --> B\n${more}@enduml`;
+  const first = await render(source(""));
+  const { layout } = first;
+  const next = await render(source("node First\nnode Second\nFirst --> A\nSecond --> A\n"), {
+    previousLayout: layout,
+  });
+  assert.deepEqual(next.layout.origin, layout.origin);
+  const out = await page.evaluate(
+    async ([first, next]) => {
+      const diagram = window.live.mountDiagram(document.querySelector("main"), first);
+      const { svg } = diagram;
+      const at = () => {
+        const { x, y } = svg.querySelector('[data-excaliplant-key="B"]').getBoundingClientRect();
+        return [x, y];
+      };
+      const view = { x: 20, y: 40, width: 70, height: 100 };
+      const show = () =>
+        svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.width} ${view.height}`);
+      svg.setAttribute("width", "500");
+      svg.setAttribute("height", "600");
+      show();
+      const start = at();
+      const place = () => svg.querySelector('[data-excaliplant-kind="node"]').getCTM();
+      const before = place();
+      await diagram.update(next);
+      const moved = at();
+      const after = place();
+      view.x += (after.e - before.e) / after.a;
+      view.y += (after.f - before.f) / after.d;
+      show();
+      return [start, moved, at()];
+    },
+    [first.toJSON(), next.toJSON()],
+  );
+  const [start, moved, end] = out;
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  assert.ok(distance(start, moved) > 50, "the update alone moves the picture");
+  assert.ok(distance(start, end) < 0.1, `${start} became ${end}`);
+});
+
 test("size, zoom, background and position follow the scene", inBrowser, async (t) => {
   const { page, doc } = await openShop(t);
   const wider = structuredClone(doc);

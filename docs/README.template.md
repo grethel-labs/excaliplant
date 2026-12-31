@@ -236,8 +236,10 @@ result = await render(changedSource, { previousLayout: result.layout });
 New nodes go into free space next to what they are connected to and inside
 their group, and several new nodes that belong together are arranged as one
 block. Groups grow around their content. A neighbour only moves when it would
-overlap or touch otherwise. Existing connections keep their route unless one of their
-ends moved or something is in their way. Removing elements moves nothing.
+overlap or touch otherwise, or when a connection needs the room for its arrowhead or
+label. Existing connections keep their route unless one of their ends moved,
+something is in their way or a longer label does not fit. Removing elements
+moves nothing.
 
 - `layout` is plain JSON. Store it with the diagram and pass it back later, also
   in another process. It belongs to one diagram (and page), and it is `null` for

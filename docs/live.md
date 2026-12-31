@@ -88,6 +88,22 @@ result = await render(changedSource, { previousLayout: result.layout });
 await diagram.update(result);
 ```
 
+The coordinates of the scene stay too (`result.layout.origin`), but the picture
+starts at the first thing that it shows. When something new lies above or to the
+left of everything else, the whole picture moves down or to the right on the
+page. A host with its own zoom moves its `viewBox` by the same distance:
+
+```js
+// Any node will do, they all use the coordinates of the scene.
+const place = () => svg.querySelector('[data-excaliplant-kind="node"]').getCTM();
+const before = place();
+await diagram.update(result);
+const after = place();
+view.x += (after.e - before.e) / after.a;
+view.y += (after.f - before.f) / after.d;
+svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.width} ${view.height}`);
+```
+
 Without `previousLayout` the scene always starts at the top left. When such a
 diagram grows to the left or top, all coordinates change, so all primitives count
 as changed. They stay the same nodes and keep their state, but the update takes

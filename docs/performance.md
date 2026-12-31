@@ -40,8 +40,8 @@ warmup(); // fire and forget at start-up; optionally `await warmup()`
 | Nodes | New layout | With `previousLayout` | Whole render before | Whole render after |
 | ----- | ---------- | --------------------- | ------------------- | ------------------ |
 | 50    | 61 ms      | 2 ms                  | 63 ms               | 6 ms               |
-| 200   | 330 ms     | 4 ms                  | 360 ms              | 44 ms              |
-| 1000  | 4.2 s      | 21 ms                 | 4.9 s               | 0.8 s              |
+| 200   | 330 ms     | 5 ms                  | 360 ms              | 44 ms              |
+| 1000  | 4.2 s      | 27 ms                 | 4.9 s               | 0.8 s              |
 
 ## Numbers
 
