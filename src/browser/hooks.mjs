@@ -86,7 +86,10 @@ export function bindHooks(svg) {
   const attributes = new Map();
   let hasButtons = false;
 
-  /** Read the hooks from the SVG and keep the state of those known before. */
+  /**
+   * Read the hooks from the SVG and keep the state of those known before.
+   * @returns {Set<Hook>} Hooks that are gone.
+   */
   function collect() {
     /** @type {Map<string, { element: Element, id: string, variants: Map<string, Element> }[]>} */
     const found = new Map();
@@ -184,6 +187,9 @@ export function bindHooks(svg) {
       }
     }
     setAttributes(wanted);
+    // Their nodes can belong to other hooks now.
+    for (const hook of known) hook.parts = [];
+    return known;
   }
 
   /** Set these attributes on controls and restore all others. @param {Map<Element, Map<string, string>>} wanted */
@@ -235,6 +241,7 @@ export function bindHooks(svg) {
    * @param {string} [sourceElementId] Original primitive ID for a forwarded click.
    */
   function publish({ hook, element, id }, type, active, sourceElementId) {
+    const target = svg.contains(element) ? element : svg;
     updateAppearance(hook);
     const control = hook.representative.link ?? hook.representative.element;
     const pressed = attributes.get(control)?.get("aria-pressed");
@@ -242,7 +249,7 @@ export function bindHooks(svg) {
       pressed.value = String(active);
       control.setAttribute("aria-pressed", pressed.value);
     }
-    element.dispatchEvent(
+    target.dispatchEvent(
       new view.CustomEvent("excaliplant:hook", {
         bubbles: true,
         detail: {
@@ -402,20 +409,23 @@ export function bindHooks(svg) {
   }
 
   function update() {
-    collect();
+    const gone = collect();
     listenForButtons();
     for (const hook of hooks.values()) {
       updateAppearance(hook);
       // New primitives of a hook start with their base variant.
       show(hook, hook.state);
     }
-    for (const hook of [...hooks.values()]) {
-      // No pointerout comes from a primitive that is gone. If the pointer is on
-      // another one of the same hook now, a pointerover follows.
-      if (!hook.hovered || svg.contains(hook.hovered)) continue;
-      hook.hovered = null;
-      publish(hook.representative, "hover", false);
-    }
+    // No pointerout comes from a primitive that is gone or has another hook now.
+    const left = [...hooks.values(), ...gone].filter(
+      (hook) => hook.hovered && parts.get(hook.hovered)?.hook !== hook,
+    );
+    const now = left.map((hook) => parts.get(hook.hovered));
+    for (const hook of left) hook.hovered = null;
+    const entered = now.filter((part) => part && !part.hook.hovered);
+    for (const part of entered) part.hook.hovered = part.element;
+    for (const hook of left) publish(hook.representative, "hover", false);
+    for (const part of entered) publish(part, "hover", true);
   }
 
   collect();
