@@ -39,12 +39,9 @@ function drawSequence(laid, c) {
     .sort((a, b) => layer[a.it.type] - layer[b.it.type] || a.i - b.i);
   /** @type {(() => void)[]} */
   const groupLabels = [];
-  let labelsDrawn = false;
-  for (const { it } of items) {
-    if (!labelsDrawn && layer[it.type] > layer.activation) {
-      groupLabels.forEach((f) => f());
-      labelsDrawn = true;
-    }
+  const drawGroupLabels = () => c.withPart("groupLabel", () => groupLabels.forEach((f) => f()));
+  /** @param {SeqItem} it */
+  const drawItem = (it) => {
     switch (it.type) {
       case "box": {
         const s = roleStyle(theme, "participantBox", {
@@ -352,8 +349,20 @@ function drawSequence(laid, c) {
         break;
       }
     }
+  };
+  let labelsDrawn = false;
+  for (const { it } of items) {
+    if (!labelsDrawn && layer[it.type] > layer.activation) {
+      drawGroupLabels();
+      labelsDrawn = true;
+    }
+    // Participants are nodes. Everything else has one sequence per kind of item.
+    if (it.type === "head" || it.type === "lifeline") {
+      const part = it.type === "head" && it.foot ? "foot" : it.type;
+      c.withElement({ kind: "node", id: it.p.id }, () => c.withPart(part, () => drawItem(it)));
+    } else c.withPart(it.type, () => drawItem(it));
   }
-  if (!labelsDrawn) groupLabels.forEach((f) => f());
+  if (!labelsDrawn) drawGroupLabels();
 }
 
 export default defineDiagram({

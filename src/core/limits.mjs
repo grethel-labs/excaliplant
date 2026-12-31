@@ -40,6 +40,13 @@ export const DEFAULT_LIMITS = Object.freeze({
 });
 
 /**
+ * Characters of element IDs a scene may repeat as metadata, on average per
+ * allowed element. A primitive takes roughly this much anyway, so a very long
+ * alias cannot multiply the size of the document.
+ */
+export const METADATA_PER_ELEMENT = 512;
+
+/**
  * Budget of the process-wide graph layout cache (`diagrams/graph/elk_runner`).
  * The cache is bounded twice: by entry count and by an estimate of the memory
  * it holds, so it can never grow without limit. An entry larger than

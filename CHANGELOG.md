@@ -9,6 +9,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 ### Added
 
 - Bundle the package for the browser with Vite, esbuild, webpack or Rollup without plugins: the `browser` condition embeds the font and makes `toPng()` reject with `PNG_UNAVAILABLE`; `toSvg({ fontUrl })` loads the font from your own URL.
+- Drawing elements name their node, group or edge in `customData.excaliplantElement`, and interactive SVG in `data-excaliplant-kind`, `-key`, `-from` and `-to`. Edges have IDs such as `orders->payments#1`.
 - Set a target width-to-height ratio for graph layouts with the `aspectRatio` API option or the `--aspect-ratio` CLI flag.
 - Configure a hook with `click-mode:button` to run an action on every activation with a momentary pressed style.
 - Add plain-text `@tooltip` bindings for diagram elements, connections and labels, with native tooltips in the Playground.
@@ -25,6 +26,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Changed
 
+- Scene IDs and stroke seeds of nodes, groups, edges and sequence participants stay the same when other elements are added, removed or reordered. Look up IDs used in `element:` bindings again, and expect slightly different hand-drawn strokes once.
 - Inherit explicit text colour and size from graph containers and sequence boxes, with child styles taking precedence.
 - Use the Diagram Sprout logo and Grethel Labs colours across the README, website, and editor and plugin icons.
 - The Codex plugin carries the listing the OpenAI plugin portal asks for (display name, descriptions, category, starter prompts, support and privacy URLs, logo and composer icon), and `PRIVACY.md` answers the five points the OpenAI guidelines require. A test applies the portal's validation rules to the release archive.

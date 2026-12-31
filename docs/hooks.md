@@ -4,7 +4,7 @@ Element hooks are available from excaliplant 1.11.0. Nested hook metadata and
 click forwarding are available from 1.12.0. This contract covers PlantUML input,
 Excalidraw scene metadata and the inline SVG browser API. The
 machine-readable [JSON Schema](hooks.schema.json) defines `sceneHook`,
-`hookEventDetail` for consumers that validate JSON. Use the schema root for
+`sceneElement` and `hookEventDetail` for consumers that validate JSON. Use the schema root for
 scene metadata and `hooks.schema.json#/$defs/hookEventDetail` for serialized
 event details. It uses [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12).
 
@@ -39,8 +39,10 @@ this contract follow excaliplant's [major release policy](releasing.md).
   Double-quote an alias containing spaces.
 - `element:` selects one `elements[].id` in the rendered scene, including in
   diagram families with no alias support. To look up that ID, render with the
-  same seed, diagram block, page and drawing order. Scene IDs can change when
-  these inputs or rendering geometry change.
+  same seed, diagram block and page. The IDs of nodes, groups, edges and
+  sequence participants stay the same when other elements are added, removed or
+  reordered, see [logical elements](#logical-elements). Other scene IDs can
+  change with the drawing order.
 - A drawing primitive can have one binding. When targets overlap, the first
   binding takes precedence and the entire later binding is skipped. Missing
   targets and overlaps are diagnosed at render time. Invalid parsed directives,
@@ -66,7 +68,14 @@ orders --> payments
 
 Connections and their labels are separate drawing primitives. Look up the
 connection shape and label in `result.excalidraw.elements` and bind their IDs
-individually. A shared class lets one listener handle both.
+individually. A shared class lets one listener handle both. The
+[logical element](#logical-elements) finds all primitives of one connection:
+
+```js
+const parts = result.excalidraw.elements.filter(
+  ({ customData }) => customData?.excaliplantElement?.id === "orders->payments#1",
+);
+```
 
 ```text
 @hook #dispatchLine element:<connection-id> .connection
@@ -158,12 +167,63 @@ object at `elements[].customData.excaliplantHook` on each targeted primitive.
 Other fields in `customData` remain available. A host that uses Excalidraw
 directly implements pointer input and state rendering through its own viewer.
 
+## Logical elements
+
+Every primitive of a node, group or edge names it at
+`elements[].customData.excaliplantElement`. This covers shapes, captions, edge
+labels and drawn arrowheads, with or without a hook.
+
+| Field        | Meaning                                                                |
+| ------------ | ---------------------------------------------------------------------- |
+| `kind`       | `node`, `group` for a container, or `edge`.                            |
+| `id`         | ID of the element, see below.                                          |
+| `from`, `to` | Edges only: IDs of the nodes or groups at both ends, as in the source. |
+
+- A node or group has its PlantUML alias as ID, or its name when it has no
+  alias. Nodes and groups share one set of IDs. Edge IDs are separate.
+- An edge has the ID `<from>-><to>#<n>`, for example `orders->payments#1`. `n`
+  counts the edges from the same start to the same end in source order. The
+  label is not part of the ID.
+- An element without a name in the source is numbered within its neighbor. The
+  first note at `orders` is `orders.note#1`. Chen attributes have IDs such as
+  `PERSON.Name#1` and legacy activity decisions such as `Check.if#1`. Initial
+  and final states have a fixed ID for each enclosing state.
+- If two of these IDs would be equal, for example because an alias contains
+  `->` or `#1`, the later one takes the next free number.
+
+Graph diagrams have this metadata: class, object, use case, component,
+deployment, state, ArchiMate, Chen, DOT and legacy activity. In sequence
+diagrams, participants are nodes, with their head, footbox and lifeline.
+
+`elements[].id`, stroke seeds and `groupIds` of these primitives depend on the
+render seed, diagram kind, block, page, logical element and part within the
+element. They do not depend on other elements. Titles, legends and other
+primitives are numbered in drawing order. Scene IDs contain only letters,
+digits, `_` and `-`. Their spelling is an implementation detail, so read the
+metadata instead of parsing them.
+
+Very long IDs are repeated on every primitive. A diagram whose repeated IDs
+exceed 512 characters for each element allowed by `limits.maxElements` throws a
+`LimitError`.
+
+With `toSvg({ interactive: true })` the SVG group of each primitive has the
+same data as attributes. The default SVG output does not contain them.
+
+| Attribute                                      | Scene field  |
+| ---------------------------------------------- | ------------ |
+| `data-excaliplant-kind`                        | `kind`       |
+| `data-excaliplant-key`                         | `id`         |
+| `data-excaliplant-from`, `data-excaliplant-to` | `from`, `to` |
+
+An ID with characters that XML cannot represent gives no attributes.
+
 ## Browser API
 
 Render a document with `result.toSvg({ interactive: true })`, mount the markup
 as inline SVG, then import the helpers from `@grethel-labs/excaliplant/hooks`.
 Use the exported helpers and event payload as the public API. SVG element
-structure and interaction markers are renderer implementation details.
+structure and interaction markers are renderer implementation details, except
+for the attributes of [logical elements](#logical-elements).
 
 | Function                          | Contract                                                                                                                                                                                                    |
 | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

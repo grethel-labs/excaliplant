@@ -36,6 +36,7 @@ function readAttributes(ctx, owner, reader) {
       role: "usecase",
       keyword: "attribute",
       parent: owner.parent,
+      generated: { name, owner: owner.id },
     });
     node.data.attr = {
       key: flags.includes("key"),

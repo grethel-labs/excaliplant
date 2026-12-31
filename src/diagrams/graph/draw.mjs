@@ -6,6 +6,7 @@
 import { shape as shapeDef, arc } from "../../draw/shapes.mjs";
 import { roleStyle, themeColor } from "../../draw/theme.mjs";
 import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
+import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
 
@@ -13,7 +14,7 @@ import { tabWidth } from "./route.mjs";
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
 /** @typedef {import("../../draw/canvas.mjs").Canvas} Canvas */
 /** @typedef {(x: number, y: number) => string} BackgroundAt */
-/** @typedef {{ alias: string, draw: (obstacles: Obstacles, backgroundAt: BackgroundAt) => void }} ContainerHeader */
+/** @typedef {{ node: GraphNode, draw: (obstacles: Obstacles, backgroundAt: BackgroundAt) => void }} ContainerHeader */
 
 const VISIBILITY = {
   "+": { shape: "circle", color: "special.visibility-public.stroke", filled: true },
@@ -28,6 +29,7 @@ const VISIBILITY = {
  */
 export function drawGraph(model, canvas) {
   const theme = canvas.theme;
+  const identities = identifyGraph(model, canvas.maxMetadataLength);
   /** @type {Map<string, string>} */
   const ids = new Map();
   const nodes = [...model.nodes.values()].filter((n) => !n.hidden && !n.removed);
@@ -75,12 +77,13 @@ export function drawGraph(model, canvas) {
 
   /** @type {ContainerHeader[]} */
   const headers = [];
+  /** @param {GraphNode} node @param {() => string | null | void} draw */
+  const drawPartsOf = (node, draw) => {
+    const { element, token } = identities.nodes.get(node.id);
+    return canvas.withElement(element, () => canvas.withHookAlias(node.id, draw, node), token);
+  };
   for (const node of nodes) {
-    const id = canvas.withHookAlias(
-      node.id,
-      () => canvas.group(() => drawNode(node, canvas, theme, headers)),
-      node,
-    );
+    const id = drawPartsOf(node, () => canvas.group(() => drawNode(node, canvas, theme, headers)));
     if (id) ids.set(node.id, id);
   }
   // Edge label backdrops take the colour of the innermost container below them.
@@ -98,11 +101,17 @@ export function drawGraph(model, canvas) {
     );
     return c ? c.data.fill : (theme.surface ?? theme.background);
   };
-  for (const v of visible)
-    drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt);
+  for (const v of visible) {
+    const { element, token } = identities.edges.get(v.edge.id);
+    canvas.withElement(
+      element,
+      () => drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt),
+      token,
+    );
+  }
   // Container titles last: placed where lines cross least, drawn above the lines.
-  for (const { alias, draw } of headers)
-    canvas.withHookAlias(alias, () => draw(obstacles, backgroundAt), model.nodes.get(alias));
+  for (const { node, draw } of headers)
+    drawPartsOf(node, () => canvas.withPart("title", () => draw(obstacles, backgroundAt)));
 }
 
 /**
@@ -204,6 +213,17 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
       : backgroundAt
         ? backgroundAt(box.x + box.w / 2, box.y + box.h / 2)
         : (canvas.theme.surface ?? canvas.theme.background);
+  // Same colour as the container so only the crossing line disappears. Whether a
+  // plate is needed depends on other elements, so it has its own part numbers.
+  const drawPlate = (/** @type {{ x: number, y: number, w: number, h: number }} */ box) =>
+    canvas.withPart("plate", () =>
+      canvas.rect(box.x, box.y, box.w, box.h, {
+        fill: plateFill(box),
+        stroke: TRANSPARENT,
+        strokeWidth: 1,
+        roughness: 0,
+      }),
+    );
   if (node.shape === "package" || node.shape === "folder") {
     const tabW = tabWidth(node);
     const tabH = geo.headerHeight;
@@ -229,13 +249,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
       );
       const box = { x: x + 8, y: y + 5, w: bw + 8, h: bh + 4 };
       if (obstacles?.segments.some((sg) => segmentInBox(sg.a, sg.b, box) > 0)) {
-        canvas.rect(box.x, box.y, box.w, box.h, {
-          // Same colour as the container so only the crossing line disappears.
-          fill: plateFill(box),
-          stroke: TRANSPARENT,
-          strokeWidth: 1,
-          roughness: 0,
-        });
+        drawPlate(box);
       }
       let ty = y + 7;
       for (const b of geo.blocks) {
@@ -243,7 +257,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
         ty += b.height;
       }
     };
-    if (headers) headers.push({ alias: node.id, draw: drawTab });
+    if (headers) headers.push({ node, draw: drawTab });
     else drawTab(null);
     return id;
   }
@@ -270,12 +284,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
       backgroundAt = bg;
       const box = { x: x + 6, y: frameTop - 2, w: lw - 8, h: lh - 6 };
       if (obstacles?.segments.some((sg) => segmentInBox(sg.a, sg.b, box) > 0)) {
-        canvas.rect(box.x, box.y, box.w, box.h, {
-          fill: plateFill(box),
-          stroke: TRANSPARENT,
-          strokeWidth: 1,
-          roughness: 0,
-        });
+        drawPlate(box);
       }
       let cy = frameTop;
       for (const b of geo.blocks) {
@@ -283,7 +292,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
         cy += b.height;
       }
     };
-    if (headers) headers.push({ alias: node.id, draw: drawFrameTitle });
+    if (headers) headers.push({ node, draw: drawFrameTitle });
     else drawFrameTitle(null);
     return id;
   }
@@ -315,13 +324,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
       ? obstacles.segments.some((sg) => segmentInBox(sg.a, sg.b, box) > 0)
       : false;
     if (crossed) {
-      canvas.rect(box.x, box.y, box.w, box.h, {
-        // Same colour as the container so only the crossing line disappears.
-        fill: plateFill(box),
-        stroke: TRANSPARENT,
-        strokeWidth: 1,
-        roughness: 0,
-      });
+      drawPlate(box);
     }
     let cy = top;
     for (const b of geo.blocks) {
@@ -329,7 +332,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
       cy += b.height;
     }
   };
-  if (headers) headers.push({ alias: node.id, draw: drawTitle });
+  if (headers) headers.push({ node, draw: drawTitle });
   else drawTitle(null);
   if (node.role === "compositeState") {
     canvas.line(
@@ -615,7 +618,7 @@ export function drawEdge(
       : { x: elk.x, y: elk.y, w: elk.width, h: elk.height };
     const b = { x: placed.x, y: placed.y, width: placed.w, height: placed.h };
     const laid = edge.data.labelLayout;
-    canvas.group(() => {
+    const drawLabel = () => {
       canvas.rect(b.x, b.y, b.width, b.height, {
         fill: backgroundAt
           ? backgroundAt(b.x + b.width / 2, b.y + b.height / 2)
@@ -649,7 +652,8 @@ export function drawEdge(
           },
         );
       }
-    });
+    };
+    canvas.withPart("label", () => canvas.group(drawLabel));
   }
   for (const which of /** @type {const} */ (["fromLabel", "toLabel"])) {
     const laid = edge.data[`${which}Layout`];
@@ -668,7 +672,10 @@ export function drawEdge(
           const b = edge[`${which}Box`];
           return b ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
         })();
-    if (box) canvas.richText(laid, box.x + 2, box.y, { color: labelStyle.text });
+    if (box)
+      canvas.withPart(which, () =>
+        canvas.richText(laid, box.x + 2, box.y, { color: labelStyle.text }),
+      );
   }
 }
 

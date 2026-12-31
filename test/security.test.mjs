@@ -274,6 +274,56 @@ test("hook markers accept only valid parent names and literal opt-in values", as
   assert.doesNotMatch(sanitizeSvg(svg), markers);
 });
 
+test("logical element attributes escape names and reject malformed metadata", async () => {
+  const name = `x" onload="alert(1)`;
+  const result = await render(
+    `@startuml\ncomponent [<b>&'>] as plain\ncomponent [${name}]\nplain --> [${name}]\n@enduml`,
+  );
+  const element = (el) => el.customData.excaliplantElement;
+  assert.ok(result.excalidraw.elements.some((el) => element(el).id === name));
+  const markers = / data-excaliplant-(?:kind|key|from|to)="[^"]*"/g;
+  const svg = await result.toSvg({ interactive: true, embedFont: false });
+  assert.doesNotMatch(svg.replace(markers, "").replace(/>[^<]*</g, "><"), /onload/);
+  assert.match(svg, / data-excaliplant-key="x&quot; onload=&quot;alert\(1\)"/);
+  const { sanitizeSvg } = await import("../src/markdown/index.mjs");
+  assert.doesNotMatch(sanitizeSvg(svg), /data-excaliplant-|onload="/);
+
+  // Imported documents carry arbitrary metadata.
+  const doc = result.toJSON();
+  const valid = { kind: "edge", id: "a\n<b>", from: "a", to: "b" };
+  const hostile = [
+    ...[null, "node", [], { kind: '" onload="alert(1)', id: "a" }, { kind: "__proto__", id: "a" }],
+    ...[{ kind: "node" }, { kind: "node", id: { toString: () => "a" } }, { kind: "node", id: 1 }],
+    ...["\u0000", "\u001f", "\ud800", "\uffff"].map((id) => ({ kind: "group", id })),
+    ...[
+      { kind: "edge", id: "a" },
+      { kind: "edge", id: "a", from: "a", to: "\u0001" },
+    ],
+  ];
+  const [template] = doc.elements;
+  doc.elements = [valid, ...hostile].map((excaliplantElement) => ({
+    ...template,
+    customData: { excaliplantElement },
+  }));
+  const imported = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+  assert.deepEqual(imported.match(/ data-excaliplant-[^>]*/g), [
+    ' data-excaliplant-kind="edge" data-excaliplant-key="a&#10;&lt;b&gt;" data-excaliplant-from="a" data-excaliplant-to="b"',
+  ]);
+});
+
+test("repeating a long name in the metadata is bounded", async () => {
+  const name = "n".repeat(15_000);
+  const source = (rows) =>
+    `@startuml\nclass "short" as ${name} {\n${"+row\n".repeat(rows)}}\n@enduml`;
+  const small = await render(source(2), { strict: true });
+  assert.equal(small.excalidraw.elements[0].customData.excaliplantElement.id, name);
+  assert.ok(small.excalidraw.elements.every((el) => el.id.length < 100));
+  await assert.rejects(render(source(400), { limits: { maxElements: 5000 } }), LimitError);
+  // The check runs before the edge IDs are built.
+  const links = `@startuml\nclass "short" as ${name}\n${"short --> short\n".repeat(200)}@enduml`;
+  await assert.rejects(render(links, { kind: "class", limits: { maxElements: 5000 } }), LimitError);
+});
+
 test("SVG tooltips escape markup and replace invalid XML characters", async () => {
   const payload = "</title><script>alert(1)</script> & 📦\u0000\uD800";
   const result = await render(

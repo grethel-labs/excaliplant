@@ -66,6 +66,12 @@ export class GraphNode {
     this.hidden = false;
     /** Removed nodes are neither laid out nor drawn. */
     this.removed = false;
+    /**
+     * Set when the source gives the node no ID and the parser made one up: what
+     * the node is, and the ID of the node it belongs to.
+     * @type {{ name: string, owner: string | null } | null}
+     */
+    this.generated = init.generated ?? null;
     /** Arbitrary per-module data. */
     this.data = init.data ?? {};
     // layout
@@ -94,7 +100,10 @@ export class GraphEdge {
    * @param {Record<string, any>} [init]
    */
   constructor(id, from, to, init = {}) {
+    /** Internal number for layout. See `identifyGraph()` for the public ID. */
     this.id = id;
+    /** ID given by the author. @type {string | null} */
+    this.authorId = init.authorId ?? null;
     this.from = from;
     this.to = to;
     /** @type {string | null} */
