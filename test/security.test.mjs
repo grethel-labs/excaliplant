@@ -596,7 +596,13 @@ b --> b
     ["an endless route", (l) => ((l.edges["b->b#1"].points = Array(1e6).fill([0, 0])), l)],
     ["a route with holes", (l) => ((l.edges["b->b#1"].points = Array(5)), l)],
     ["points in space", (l) => ((l.edges["b->b#1"].points[0] = [0, 0, 0]), l)],
-    ["a label nowhere", (l) => ((l.edges["constructor->__proto__#1"].label = [0, null]), l)],
+    ["a list as label", (l) => ((l.edges["constructor->__proto__#1"].label = [0, 0]), l)],
+    ["a label nowhere", (l) => ((l.edges["constructor->__proto__#1"].label.x = null), l)],
+    [
+      "a label with less than no size",
+      (l) => ((l.edges["constructor->__proto__#1"].label.height = -9), l),
+    ],
+    ["an endless title", (l) => ((l.groups.P.titleWidth = Infinity), l)],
   ];
   for (const [name, change] of cases) {
     const previousLayout = change(JSON.parse(stored));

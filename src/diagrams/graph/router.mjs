@@ -27,43 +27,57 @@ import { HEAD_ROOM, normalizeRoute, slideRange, tabWidth } from "./route.mjs";
  * @property {number} dir Direction away from the node along the other axis.
  * @property {Point} at
  * @property {number} clear Distance to the border of the node, for icons narrower than their label.
- * @property {number} room Length the first segment should have.
+ 
  * @property {number} cost
  */
 
 /** Something a line must not enter. Bounds by axis. @typedef {{ lo: Point, hi: Point, own: boolean }} Wall */
 /** An axis-parallel line to keep apart from. @typedef {{ axis: number, c: number, lo: number, hi: number, along: number, reach: number, cross: number }} Rail */
-/** An area that is better left free. @typedef {{ lo: Point, hi: Point, weight: number }} Patch */
+/** An area that is better left free. @typedef {{ lo: Point, hi: Point }} Patch */
 
 /** Distance that every route keeps from other nodes. */
 const HARD = 8;
-/** First segment of an end without a head. */
-const PLAIN_ROOM = 16;
+
 const BEND = 45;
 const CROSSING = 35;
+/** Crossing the border of a group that holds both ends. */
+const LEAVING = 120;
+/** Running along another line, or over a label, head or title, per px. */
+const COVERED = 5;
 /** Distance of parallel lines. */
 const TRACK = 12;
 const CROWDED = 60;
 const SHORT_END = 120;
+/** An end on a side that the flow does not use. */
+const SIDEWAYS = 20;
 /** An end next to a corner of its node instead of in the middle of the side. */
 const CORNER = 50;
-/** A straight line that is shorter than its label. */
-const SQUEEZED_LABEL = 120;
+
 /** Grid lines per axis. A larger grid is thinned out. */
 const MAX_LINES = 320;
 
 /** Shapes whose outline leaves the corners of their box empty. */
 const ROUNDED = new Set(["cloud", "database", "queue", "storage"]);
 
-/** Widening searches: near the two ends, around their surroundings, everywhere and closer to nodes. */
-const ATTEMPTS = [
-  { margin: 90, hard: HARD, enterGroups: false },
-  { margin: 700, hard: HARD, enterGroups: false },
-  { margin: Infinity, hard: 3, enterGroups: true },
-];
+/** Search windows around the two ends of an edge. */
+const MARGINS = [90, 700];
+
+/**
+ * How to search for a route.
+ * @typedef {object} Attempt
+ * @property {number} margin Space around the two ends that the route may use.
+ * @property {number} hard Distance to other nodes.
+ * @property {boolean} enterGroups Whether it may run through groups that hold neither end.
+ */
 
 /** @param {GraphNode} n @returns {Box} */
 export const boxOf = (n) => ({ x: n.x, y: n.y, w: n.width, h: n.height });
+
+/** Space between two boxes by axis, negative where they overlap. @param {Box} a @param {Box} b @returns {[number, number]} */
+export const gapsBetween = (a, b) => [
+  Math.max(b.x - a.x - a.w, a.x - b.x - b.w),
+  Math.max(b.y - a.y - a.h, a.y - b.y - b.h),
+];
 
 /** @param {Box} b @param {number} by @returns {Box} */
 export const inflate = (b, by) => ({ x: b.x - by, y: b.y - by, w: b.w + 2 * by, h: b.h + 2 * by });
@@ -119,7 +133,7 @@ export class Router {
       else this.ends.set(id, [p]);
     }
     const l = edge.labelBox;
-    if (l) this.mark({ x: l.x, y: l.y, w: l.width, h: l.height }, 2);
+    if (l) this.mark({ x: l.x, y: l.y, w: l.width, h: l.height });
     for (const [head, tip, next] of /** @type {const} */ ([
       [edge.startHead, pts[0], pts[1]],
       [edge.endHead, pts[pts.length - 1], pts[pts.length - 2]],
@@ -129,13 +143,13 @@ export class Router {
       const dir = Math.sign(next[axis] - tip[axis]);
       const end = [...tip];
       end[axis] += dir * HEAD_ROOM;
-      this.mark(inflate(spanBox(tip, /** @type {Point} */ (end)), 5), 5);
+      this.mark(inflate(spanBox(tip, /** @type {Point} */ (end)), 5));
     }
   }
 
-  /** @param {Box} b @param {number} weight */
-  mark(b, weight) {
-    this.marks.add(b, { lo: [b.x, b.y], hi: [b.x + b.w, b.y + b.h], weight });
+  /** @param {Box} b */
+  mark(b) {
+    this.marks.add(b, { lo: [b.x, b.y], hi: [b.x + b.w, b.y + b.h] });
   }
 
   /**
@@ -201,11 +215,20 @@ export class Router {
     if (from === to) return this.loop(edge, from);
     const starts = this.ports(edge, from, to, "from");
     const goals = this.ports(edge, to, from, "to");
-    for (const attempt of ATTEMPTS) {
-      const pts = this.search(edge, starts, goals, attempt);
-      if (pts) return normalizeRoute(pts);
+    const search = (/** @type {number} */ margin, hard = HARD, enterGroups = false) =>
+      this.search(from, to, starts, goals, { margin, hard, enterGroups });
+    const gap = gapsBetween(boxOf(from), boxOf(to)).reduce((sum, g) => sum + Math.max(0, g), 0);
+    for (const margin of MARGINS) {
+      const near = search(margin);
+      if (!near) continue;
+      // A way that leaves the window and comes back is longer by twice the margin.
+      const wide = (near.cost - gap) / 2;
+      const best = wide > margin ? search(wide) : null;
+      return normalizeRoute((best && best.cost < near.cost ? best : near).pts);
     }
-    return null;
+    // Closer to nodes, and through groups that hold neither end.
+    const last = search(Infinity, 3, true);
+    return last && normalizeRoute(last.pts);
   }
 
   /**
@@ -235,17 +258,16 @@ export class Router {
           ]
         : [[IN, 0]];
     else {
-      const flow = edge.data.note ? 0 : 20;
       sides = [
         [leaves ? OUT : IN, 0],
-        [A, flow],
-        [B, flow],
-        [leaves ? IN : OUT, 2 * flow],
+        [A, SIDEWAYS],
+        [B, SIDEWAYS],
+        [leaves ? IN : OUT, 2 * SIDEWAYS],
       ];
     }
     // Inside its own group an edge meets the border from within.
     const outward = node.container && encloses(node, other) ? -1 : 1;
-    const room = (end === "from" ? edge.startHead : edge.endHead) ? HEAD_ROOM : PLAIN_ROOM;
+
     const icon = node.data.geo?.placement === "below" ? node.data.geo.icon : null;
     const target = [other.x + other.width / 2, other.y + other.height / 2];
     /** @type {Port[]} */
@@ -280,7 +302,6 @@ export class Router {
           dir: (first ? -1 : 1) * outward,
           at,
           clear: outward < 0 ? 0 : clear,
-          room,
           cost: sideCost + offCentre(c, lo, hi) + (free === null ? CROWDED : 0),
         });
       }
@@ -292,7 +313,7 @@ export class Router {
    * What lies between and around the two ends.
    * @param {GraphNode} from
    * @param {GraphNode} to
-   * @param {typeof ATTEMPTS[number]} attempt
+   * @param {Attempt} attempt
    */
   surroundings(from, to, attempt) {
     const area = unionBox(boxOf(from), boxOf(to));
@@ -311,7 +332,6 @@ export class Router {
 
     /** Groups that a route may not enter. @type {Set<GraphNode>} */
     const closed = new Set();
-    const around = (/** @type {GraphNode} */ g) => encloses(g, from) || encloses(g, to);
     for (const g of this.groups.query(window)) {
       if (g === from || g === to) {
         if (encloses(g, g === from ? to : from)) this.title(g, attempt.hard, walls, patches);
@@ -321,12 +341,10 @@ export class Router {
         }
         continue;
       }
-      if (around(g)) {
+      if (attempt.enterGroups || encloses(g, from) || encloses(g, to)) {
         this.title(g, attempt.hard, walls, patches);
-        // Leaving the group that holds both ends is possible, but rarely good.
-        rails.push(...outline(g, encloses(g, from) && encloses(g, to) ? 120 : 0));
-      } else if (attempt.enterGroups) rails.push(...outline(g, 150));
-      else {
+        rails.push(...outline(g, encloses(g, from) && encloses(g, to) ? LEAVING : 0));
+      } else {
         closed.add(g);
         if (!g.parent || !closed.has(g.parent)) wall(boxOf(g), attempt.hard);
       }
@@ -340,7 +358,7 @@ export class Router {
       if (a[axis] !== b[axis]) continue;
       const m = 1 - axis;
       const [lo, hi] = a[m] < b[m] ? [a[m], b[m]] : [b[m], a[m]];
-      rails.push({ axis, c: a[axis], lo, hi, along: 5, reach: TRACK - 3, cross: CROSSING });
+      rails.push({ axis, c: a[axis], lo, hi, along: COVERED, reach: TRACK - 3, cross: CROSSING });
     }
     patches.push(...this.marks.query(window));
     this.work.spend(walls.length + rails.length + patches.length);
@@ -369,23 +387,21 @@ export class Router {
       patches.push({
         lo: [group.x + t.dx - 4, group.y + t.dy - 4],
         hi: [group.x + t.dx + t.w + 4, group.y + t.dy + t.h + 4],
-        weight: 3,
       });
   }
 
   /**
-   * @param {GraphEdge} edge
+   * The cheapest route in a window.
+   * @param {GraphNode} from
+   * @param {GraphNode} to
    * @param {Port[]} starts
    * @param {Port[]} goals
-   * @param {(typeof ATTEMPTS)[number]} attempt
-   * @returns {Point[] | null}
+   * @param {Attempt} attempt
+   * @returns {{ pts: Point[], cost: number } | null}
    */
-  search(edge, starts, goals, attempt) {
-    const from = /** @type {GraphNode} */ (this.model.nodes.get(edge.from));
-    const to = /** @type {GraphNode} */ (this.model.nodes.get(edge.to));
+  search(from, to, starts, goals, attempt) {
     const scene = this.surroundings(from, to, attempt);
-    const direct = this.straight(edge, starts, goals, scene, attempt.hard);
-    if (direct?.clean) return direct.pts;
+    const direct = this.straight(from, to, starts, goals, scene, attempt.hard);
 
     /** Grid positions by axis. */
     const grid = [0, 1].map((axis) => {
@@ -393,15 +409,14 @@ export class Router {
       const pinned = [];
       for (const p of [...starts, ...goals]) {
         if (p.axis === axis) pinned.push(p.at[axis]);
-        else pinned.push(p.at[axis] + p.dir * Math.max(p.room, p.clear + attempt.hard));
+        else pinned.push(p.at[axis] + p.dir * Math.max(HEAD_ROOM, p.clear + attempt.hard));
       }
       const lo = axis === 0 ? scene.window.x : scene.window.y;
       const hi = lo + (axis === 0 ? scene.window.w : scene.window.h);
       /** @type {number[]} */
       const lines = [];
-      const near = attempt.hard > HARD / 2 ? 4 : 1;
       for (const w of scene.walls)
-        lines.push(w.lo[axis] - near, w.lo[axis] - 16, w.hi[axis] + near, w.hi[axis] + 16);
+        for (const d of [attempt.hard, 16]) lines.push(w.lo[axis] - d, w.hi[axis] + d);
       for (const r of scene.rails)
         if (r.axis === axis) lines.push(r.c - TRACK - 0.5, r.c + TRACK + 0.5);
       return gridLines(
@@ -452,7 +467,7 @@ export class Router {
       for (; k >= 0 && k < grid[m].length; k += p.dir) {
         const at = grid[m][k];
         const d = Math.abs(at - base);
-        if (d > p.room + p.clear + 0.01 && d > first + 0.01) break;
+        if (d > HEAD_ROOM + p.clear + 0.01 && d > first + 0.01) break;
         const [way] = this.costs(
           scene,
           p.axis,
@@ -462,7 +477,7 @@ export class Router {
         );
         if (way === Infinity) break;
         const cell = p.axis === 0 ? k * nx + line : line * nx + k;
-        visit(cell, p.axis, way + p.cost + (d < p.room - 0.5 ? SHORT_END : 0));
+        visit(cell, p.axis, way + p.cost + (d < HEAD_ROOM - 0.5 ? SHORT_END : 0));
       }
     };
 
@@ -528,7 +543,7 @@ export class Router {
       }
     }
     this.work.spend(visited);
-    if (!bestPort) return direct ? direct.pts : null;
+    if (!bestPort) return direct;
     /** @type {Point[]} */
     const pts = [bestPort.at];
     let s = bestState;
@@ -539,23 +554,21 @@ export class Router {
       s = back[s];
     }
     pts.push(/** @type {Port} */ (origins.get(s)).at);
-    return collinear(pts.reverse());
+    return { pts: collinear(pts.reverse()), cost: best };
   }
 
   /**
    * A single straight line, when the two nodes face each other.
-   * @param {GraphEdge} edge
+   * @param {GraphNode} from
+   * @param {GraphNode} to
    * @param {Port[]} starts
    * @param {Port[]} goals
    * @param {ReturnType<Router["surroundings"]>} scene
    * @param {number} hard
-   * @returns {{ pts: Point[], cost: number, clean: boolean } | null}
+   * @returns {{ pts: Point[], cost: number } | null}
    */
-  straight(edge, starts, goals, scene, hard) {
-    const from = /** @type {GraphNode} */ (this.model.nodes.get(edge.from));
-    const to = /** @type {GraphNode} */ (this.model.nodes.get(edge.to));
-    const label = edge.label ? edge.data.labelLayout : null;
-    /** @type {{ pts: Point[], cost: number, clean: boolean } | null} */
+  straight(from, to, starts, goals, scene, hard) {
+    /** @type {{ pts: Point[], cost: number } | null} */
     let best = null;
     const tried = new Set();
     for (const p of starts) {
@@ -577,7 +590,7 @@ export class Router {
           ...(this.ends.get(to.id) ?? []).filter((e) => Math.abs(e[m] - q.at[m]) < 2),
         ].map((e) => e[p.axis]);
         const span = gap > 0 && p.dir > 0 ? [p.at[m], q.at[m]] : [q.at[m], p.at[m]];
-        for (const want of [ca, cb, (lo + hi) / 2]) {
+        for (const want of [ca, cb]) {
           const c = freeSlot(
             Math.min(hi, Math.max(lo, want)),
             lo,
@@ -594,14 +607,13 @@ export class Router {
             sideCost(q, goals) +
             offCentre(c, a[0], a[1]) +
             offCentre(c, b[0], b[1]) +
-            (label && gap < (m === 0 ? label.width : label.height) + q.room ? SQUEEZED_LABEL : 0) +
-            (gap < Math.max(p.room, q.room) ? SHORT_END : 0);
+            (gap < HEAD_ROOM ? SHORT_END : 0);
           if (best && cost >= best.cost) continue;
           /** @type {Point} */
           const s = p.axis === 0 ? [c, p.at[1]] : [p.at[0], c];
           /** @type {Point} */
           const e = p.axis === 0 ? [c, q.at[1]] : [q.at[0], c];
-          best = { pts: [s, e], cost, clean: cost < gap + BEND };
+          best = { pts: [s, e], cost };
         }
       }
     }
@@ -645,7 +657,7 @@ export class Router {
       }
     }
     for (const p of scene.patches)
-      if (c > p.lo[axis] && c < p.hi[axis]) along(p.lo[m], p.hi[m], p.weight);
+      if (c > p.lo[axis] && c < p.hi[axis]) along(p.lo[m], p.hi[m], COVERED);
     return out;
   }
 
@@ -656,7 +668,7 @@ export class Router {
    * @returns {Point[]}
    */
   loop(edge, node) {
-    const reach = (edge.startHead || edge.endHead ? HEAD_ROOM : PLAIN_ROOM) + 2;
+    const reach = HEAD_ROOM + 2;
     /** @type {Point[][]} */
     const options = [];
     for (const axis of this.lr ? [0, 1] : [1, 0]) {
@@ -706,16 +718,22 @@ function tabOf(group) {
   return { x: group.x, y: group.y, w: tabWidth(group), h: group.data.geo.headerHeight };
 }
 
-/** @param {GraphNode} node @param {Set<GraphNode>} closed */
+/** Whether a group that routes do not enter covers a node. Exact nodes can lie outside of their group. @param {GraphNode} node @param {Set<GraphNode>} closed */
 function inClosed(node, closed) {
-  for (let p = node.parent; p; p = p.parent) if (closed.has(p)) return true;
+  for (let p = node.parent; p; p = p.parent)
+    if (closed.has(p) && covers(boxOf(p), boxOf(node))) return true;
   return false;
 }
 
-/** @param {GraphNode} g @param {number} cross @returns {Rail[]} */
+/** @param {Box} a @param {Box} b */
+const covers = (a, b) =>
+  a.x <= b.x && a.y <= b.y && a.x + a.w >= b.x + b.w && a.y + a.h >= b.y + b.h;
+
+/** Lines should not run on the border of a group. @param {GraphNode} g @param {number} cross @returns {Rail[]} */
 function outline(g, cross) {
   const along = 1.5;
   const reach = 7;
+
   const [x2, y2] = [g.x + g.width, g.y + g.height];
   return [
     { axis: 0, c: g.x, lo: g.y, hi: y2, along, reach, cross },

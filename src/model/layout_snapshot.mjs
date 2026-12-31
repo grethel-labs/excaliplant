@@ -22,7 +22,8 @@ import { identifyGraph } from "./identity.mjs";
  */
 
 /**
- * @typedef {NodeGeometry & { title: number }} GroupGeometry `title` is the number of the title position.
+ * @typedef {NodeGeometry & { title: number, titleWidth: number, titleHeight: number }} GroupGeometry
+ *   `title` is the number of the title position. The other two are the space that the title needs.
  */
 
 /**
@@ -30,7 +31,7 @@ import { identifyGraph } from "./identity.mjs";
  * @property {string} from ID of the node or group where the edge starts.
  * @property {string} to
  * @property {[number, number][]} points
- * @property {[number, number]} [label] Upper left corner of the label.
+ * @property {{ x: number, y: number, width: number, height: number }} [label] Box of the label.
  */
 
 /**
@@ -64,9 +65,11 @@ export function snapshotLayout(model, origin) {
     if (n.removed) continue;
     const { x, y, width, height } = n;
     const parent = n.parent ? idOf(n.parent.id) : null;
-    if (n.container)
-      groups.push([idOf(n.id), { x, y, width, height, parent, title: n.data.title ?? 0 }]);
-    else nodes.push([idOf(n.id), { x, y, width, height, parent }]);
+    if (n.container) {
+      const { minWidth: titleWidth, headerHeight: titleHeight } = n.data.geo;
+      const title = n.data.title ?? 0;
+      groups.push([idOf(n.id), { x, y, width, height, parent, title, titleWidth, titleHeight }]);
+    } else nodes.push([idOf(n.id), { x, y, width, height, parent }]);
   }
   /** @type {[string, EdgeGeometry][]} */
   const edges = [];
@@ -75,7 +78,7 @@ export function snapshotLayout(model, origin) {
     if (id === undefined || e.hidden || e.points.length < 2) continue;
     /** @type {EdgeGeometry} */
     const edge = { from: idOf(e.from), to: idOf(e.to), points: e.points.map(([x, y]) => [x, y]) };
-    if (e.labelBox) edge.label = [e.labelBox.x, e.labelBox.y];
+    if (e.labelBox) edge.label = { ...e.labelBox };
     edges.push([id, edge]);
   }
   // `fromEntries` defines own properties, also for a node called `__proto__`.
@@ -173,11 +176,8 @@ function readNodes(root, model, out) {
     if (entry === undefined) continue;
     const where = `${table} entry ${preview(id)}`;
     const item = record(entry, where);
-    const x = coordinate(item, "x", where);
-    const y = coordinate(item, "y", where);
-    const width = coordinate(item, "width", where, 0);
-    const height = coordinate(item, "height", where, 0);
     const title = own(item, "title");
+    const { x, y, w: width, h: height } = box(item, where);
     boxes.set(id, { x, y, w: width, h: height });
     const before = groupsBefore(item, where);
     const now = groupsNow(n);
@@ -189,6 +189,12 @@ function readNodes(root, model, out) {
       width,
       height,
       ...(isGroup && Number.isInteger(title) && title >= 0 && title < 3 ? { title } : {}),
+      ...(isGroup
+        ? {
+            titleWidth: coordinate(item, "titleWidth", where, 0),
+            titleHeight: coordinate(item, "titleHeight", where, 0),
+          }
+        : {}),
     });
   }
   for (const e of model.edges) {
@@ -209,7 +215,7 @@ function readNodes(root, model, out) {
     const label = own(item, "label");
     out.routes.set(e, {
       points: Array.from(points, (p) => point(p, where)),
-      label: label === undefined || label === null ? null : point(label, where),
+      label: label === undefined || label === null ? null : box(record(label, where), where),
       from: fromBox,
       to: toBox,
     });
@@ -238,6 +244,14 @@ function finite(v, where, least = -SNAPSHOT_LIMITS.maxCoordinate) {
 
 /** @param {object} object @param {string} key @param {string} where @param {number} [least] */
 const coordinate = (object, key, where, least) => finite(own(object, key), where, least);
+
+/** @param {object} item @param {string} where @returns {import("../layout/labels.mjs").Box} */
+const box = (item, where) => ({
+  x: coordinate(item, "x", where),
+  y: coordinate(item, "y", where),
+  w: coordinate(item, "width", where, 0),
+  h: coordinate(item, "height", where, 0),
+});
 
 /** @param {unknown} p @param {string} where @returns {[number, number]} */
 function point(p, where) {

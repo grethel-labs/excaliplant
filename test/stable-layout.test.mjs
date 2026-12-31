@@ -9,9 +9,9 @@ import { arrangeGraph } from "../src/diagrams/graph/arrange.mjs";
 import { diffScenes } from "../src/browser/live.mjs";
 import { clearLayoutCache, layoutCacheStats } from "../src/diagrams/graph/elk_runner.mjs";
 import { layoutGraph } from "../src/diagrams/graph/layout.mjs";
-import { segmentInBox } from "../src/layout/labels.mjs";
 import { readLayout, snapshotLayout } from "../src/model/layout_snapshot.mjs";
 import { prng } from "../scripts/elk-corpus.mjs";
+import { edit, problemsOf, qualityOf, randomDiagram, sourceOf } from "./graph_geometry.mjs";
 
 const COMPONENT = { kind: "component" };
 
@@ -20,46 +20,6 @@ const stored = (layout) => JSON.parse(JSON.stringify(layout));
 
 const notUsed = (result) =>
   result.diagnostics.map((d) => d.message).filter((m) => m.startsWith("previousLayout"));
-
-/** Everything that is wrong with the geometry of a layout. */
-function problemsOf(layout) {
-  const problems = [];
-  const all = [
-    ...Object.entries(layout.nodes).map(([id, n]) => ({ id, ...n, isGroup: false })),
-    ...Object.entries(layout.groups).map(([id, n]) => ({ id, ...n, isGroup: true })),
-  ];
-  const byId = new Map(all.map((n) => [n.id, n]));
-  const contains = (outer, n) => {
-    for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p === outer) return true;
-    return false;
-  };
-  for (const [i, a] of all.entries()) {
-    const p = byId.get(a.parent);
-    if (
-      p &&
-      (a.x < p.x - 0.1 ||
-        a.y < p.y - 0.1 ||
-        a.x + a.width > p.x + p.width + 0.1 ||
-        a.y + a.height > p.y + p.height + 0.1)
-    )
-      problems.push(`${a.id} sticks out of ${p.id}`);
-    for (const b of all.slice(i + 1)) {
-      if (contains(a, b) || contains(b, a)) continue;
-      const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
-      const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
-      if (w > 1 && h > 1) problems.push(`${a.id} overlaps ${b.id}`);
-    }
-  }
-  for (const [id, e] of Object.entries(layout.edges)) {
-    for (const n of all) {
-      if (n.isGroup || n.id === e.from || n.id === e.to) continue;
-      const box = { x: n.x + 1.5, y: n.y + 1.5, w: n.width - 3, h: n.height - 3 };
-      if (e.points.some((p, i) => i > 0 && segmentInBox(e.points[i - 1], p, box) > 0.5))
-        problems.push(`${id} runs through ${n.id}`);
-    }
-  }
-  return problems;
-}
 
 /** Nodes (not groups) with another position than before. */
 const movedNodes = (before, after) =>
@@ -343,129 +303,6 @@ test("a render with its own layout is identical and needs no ELK run", async () 
   }
 });
 
-/** A random diagram as data, so that tests can edit it. */
-function randomDiagram(seed) {
-  const r = prng(seed * 7919 + 3);
-  const count = r.int(4, 30);
-  const groups = Array.from({ length: r.int(0, Math.floor(count / 5)) }, (_, i) => ({
-    id: `G${i}`,
-    parent: i && r.chance(0.35) ? `G${r.int(0, i - 1)}` : null,
-    keyword: r.pick(["package", "node", "rectangle", "frame"]),
-  }));
-  const nodes = Array.from({ length: count }, (_, i) => ({
-    id: `N${i}`,
-    parent: groups.length && r.chance(0.7) ? r.pick(groups).id : null,
-    keyword: r.pick(["component", "node", "database", "actor", "interface", "usecase", "cloud"]),
-    label: `${r.pick(["Name", "A longer name here", "X"])} ${i}`,
-  }));
-  const edges = Array.from({ length: r.int(count >> 1, count + 5) }, () => {
-    const from = r.int(0, count - 1);
-    const to = Math.min(count - 1, from + r.int(0, 6));
-    const label = r.chance(0.3) ? r.pick(["uses", "calls it", "a longer label"]) : "";
-    return { from: `N${from}`, to: `N${to}`, label };
-  });
-  if (groups.length) edges.push({ from: "N0", to: r.pick(groups).id, label: "" });
-  return { r, lr: r.chance(0.4), groups, nodes, edges };
-}
-
-function sourceOf({ lr, groups, nodes, edges }) {
-  const lines = ["@startuml", ...(lr ? ["left to right direction"] : [])];
-  const walk = (parent) => {
-    for (const n of nodes)
-      if (n.parent === parent) lines.push(`${n.keyword} "${n.label}" as ${n.id}`);
-    for (const g of groups) {
-      if (g.parent !== parent) continue;
-      lines.push(`${g.keyword} "Title of ${g.id}" as ${g.id} {`);
-      walk(g.id);
-      lines.push("}");
-    }
-  };
-  walk(null);
-  for (const e of edges) lines.push(`${e.from} --> ${e.to}${e.label && ` : ${e.label}`}`);
-  return lines.concat("@enduml").join("\n");
-}
-
-/** One edit that a person could make. */
-function edit(d, id) {
-  const { r } = d;
-  const isInside = (x, g) => {
-    for (let p = x.parent; p; p = d.groups.find((o) => o.id === p)?.parent)
-      if (p === g.id) return true;
-    return false;
-  };
-  const component = (nodeId, parent, label = `New ${nodeId}`) =>
-    d.nodes.push({ id: nodeId, parent, keyword: "component", label });
-  const kinds = {
-    "add a node": () => {
-      const other = r.pick(d.nodes).id;
-      component(id, d.groups.length && r.chance(0.6) ? r.pick(d.groups).id : null);
-      d.edges.push({ from: other, to: id, label: r.chance(0.4) ? "new link" : "" });
-    },
-    "add a group": () => {
-      d.edges.push({ from: r.pick(d.nodes).id, to: `${id}n0`, label: "" });
-      d.groups.push({ id, parent: null, keyword: "package" });
-      for (let i = 0; i < 4; i++) component(`${id}n${i}`, id);
-      for (let i = 1; i < 4; i++)
-        d.edges.push({ from: `${id}n${i - 1}`, to: `${id}n${i}`, label: "" });
-    },
-    "wrap nodes in a group": () => {
-      d.groups.push({ id, parent: null, keyword: "node" });
-      for (const n of d.nodes) if (!n.parent && r.chance(0.3)) n.parent = id;
-    },
-    "remove a group around its content": () => {
-      const g = r.pick(d.groups);
-      if (!g) return;
-      d.groups = d.groups.filter((x) => x !== g);
-      for (const x of [...d.nodes, ...d.groups]) if (x.parent === g.id) x.parent = g.parent;
-      d.edges = d.edges.filter((e) => e.from !== g.id && e.to !== g.id);
-    },
-    "move a node": () => {
-      if (d.groups.length) r.pick(d.nodes).parent = r.pick(d.groups).id;
-    },
-    "move a group": () => {
-      if (d.groups.length < 2) return;
-      const [g, into] = [r.pick(d.groups), r.pick(d.groups)];
-      if (g !== into && !isInside(into, g)) g.parent = into.id;
-    },
-    "rename a node": () => {
-      r.pick(d.nodes).label = "A much longer label than before";
-    },
-    "remove a node": () => {
-      const n = r.pick(d.nodes);
-      if (d.nodes.length < 3) return;
-      d.nodes = d.nodes.filter((x) => x !== n);
-      d.edges = d.edges.filter((e) => e.from !== n.id && e.to !== n.id);
-    },
-    "collapse a group": () => {
-      const g = r.pick(d.groups);
-      if (!g) return;
-      const gone = new Set([...d.nodes, ...d.groups].filter((x) => isInside(x, g)));
-      const ids = new Set([...gone].map((x) => x.id));
-      const end = (/** @type {string} */ x) => (ids.has(x) ? g.id : x);
-      d.nodes = d.nodes.filter((x) => !gone.has(x));
-      d.groups = d.groups.filter((x) => !gone.has(x) && x !== g);
-      component(g.id, g.parent);
-      d.edges = d.edges.map((e) => ({ ...e, from: end(e.from), to: end(e.to) }));
-      d.edges = d.edges.filter((e) => e.from !== e.to);
-    },
-    "expand a node": () => {
-      const n = r.pick(d.nodes);
-      d.nodes = d.nodes.filter((x) => x !== n);
-      d.groups.push({ id: n.id, parent: n.parent, keyword: "package" });
-      for (let i = 0; i < 5; i++) component(`${id}n${i}`, n.id);
-      d.edges.push({ from: `${id}n0`, to: `${id}n1`, label: "x" });
-    },
-    "add edges": () => {
-      const n = r.pick(d.nodes).id;
-      d.edges.push({ from: n, to: n, label: "self" });
-      d.edges.push({ from: r.pick(d.nodes).id, to: r.pick(d.nodes).id, label: "" });
-    },
-  };
-  const kind = r.pick(Object.keys(kinds));
-  kinds[kind]();
-  return kind;
-}
-
 test("random edits of random diagrams stay clean and deterministic", async () => {
   for (let seed = 0; seed < 50; seed++) {
     const d = randomDiagram(seed);
@@ -525,6 +362,67 @@ mail --> backup
   assert.deepEqual([again.layout.nodes.shop.x, again.layout.nodes.shop.y], [shop.x, shop.y]);
 });
 
+const CHAIN = `@startuml
+left to right direction
+node Router
+node "Switch" as sw
+node NAS
+Router --> sw : 1 Gbit/s
+sw --> NAS : 1 Gbit/s
+@enduml`;
+const members = (...lines) => `@startuml
+class Order {
+${lines.join("\n")}
+}
+class Customer
+class Line
+Customer "1" --> "*" Order : places
+Order "1" *-- "1..*" Line : contains
+@enduml`;
+const FIELDS = ["id : int", ...Array.from({ length: 8 }, (_, i) => `field${i} : String`)];
+
+for (const [name, before, after] of [
+  ["a node that got wider", CHAIN, CHAIN.replace('"Switch"', '"Switch\\nsince 12:00: degraded"')],
+  ["a class with more members", members("id : int"), members(...FIELDS)],
+  ["a new label", CHAIN.replace("NAS : 1 Gbit/s", "NAS"), CHAIN],
+  [
+    "a longer label",
+    CHAIN,
+    CHAIN.replace("NAS : 1 Gbit/s", "NAS : 1 Gbit/s, degraded since 12:00"),
+  ],
+  [
+    "a label with several lines",
+    CHAIN.replace("left to right direction", "").replace("NAS : 1 Gbit/s", "NAS"),
+    CHAIN.replace("left to right direction", "").replace(
+      "NAS : 1",
+      "NAS : degraded\\nsince noon\\n1",
+    ),
+  ],
+]) {
+  test(`neighbours leave room for heads and labels: ${name}`, async () => {
+    const first = await render(before);
+    const next = await render(after, { previousLayout: stored(first.layout) });
+    assert.deepEqual(notUsed(next), []);
+    assert.deepEqual(problemsOf(next.layout), []);
+    const { labels, shortHeads } = qualityOf(next);
+    assert.deepEqual({ labels, shortHeads }, { labels: 0, shortHeads: 0 });
+    assert.equal(movedNodes(first.layout, next.layout).length, 1);
+  });
+}
+
+test("a label that still fits moves no node", async () => {
+  const wide = CHAIN.replace("NAS : 1 Gbit/s", "NAS : 10 Gbit/s, fibre");
+  const first = await render(wide);
+  for (const label of ["up", "10 Gbit/s"]) {
+    const next = await render(CHAIN.replace("NAS : 1 Gbit/s", `NAS : ${label}`), {
+      previousLayout: stored(first.layout),
+    });
+    assert.deepEqual(movedNodes(first.layout, next.layout), []);
+    assert.deepEqual(reroutedEdges(first.layout, next.layout), []);
+    assert.equal(qualityOf(next).labels, 0);
+  }
+});
+
 test("new nodes that belong together are arranged as one block", async () => {
   const source = (more) => `@startuml\ncomponent A\ncomponent B\nA --> B\n${more}@enduml`;
   const before = await render(source(""));
@@ -538,6 +436,37 @@ test("new nodes that belong together are arranged as one block", async () => {
   assert.ok(C.y > B.y + B.height, "the block follows the node it is connected to");
   assert.equal(D.y, E.y);
   assert.ok(D.y > C.y + C.height);
+});
+
+test("a loop goes over a line rather than over a node", async () => {
+  const source = (loop) => `@startuml
+component Main
+component Right
+component Below
+component Above
+component From
+component To
+From --> To
+${loop}
+@enduml`;
+  const { layout } = await render(source(""), COMPONENT);
+  const { Main, Right, Below, Above, From, To } = layout.nodes;
+  const put = (node, x, y) => Object.assign(node, { x, y });
+  put(Main, 400, 400);
+  put(Right, 400 + Main.width + 12, 400);
+  put(Below, 400, 400 + Main.height + 12);
+  put(Above, 400, 400 - Above.height - 12);
+  put(From, 368 - From.width / 2, 200);
+  put(To, 368 - To.width / 2, 600);
+  layout.edges["From->To#1"].points = [
+    [368, 200 + From.height],
+    [368, 600],
+  ];
+  const next = await render(source("Main --> Main"), { ...COMPONENT, previousLayout: layout });
+  assert.deepEqual(notUsed(next), []);
+  assert.deepEqual(problemsOf(next.layout), []);
+  const { points } = next.layout.edges["Main->Main#1"];
+  assert.ok(points.every(([x]) => x <= 400));
 });
 
 test("the scene keeps its place when something new lies before the first node", async () => {
@@ -617,6 +546,17 @@ test("a layout that does not fit leads to a new layout with a diagnostic", async
   assert.deepEqual([notUsed(first).length, notUsed(second).length], [0, 1]);
 });
 
+test("nodes that would all have to move apart get a new layout", async () => {
+  const nodes = Array.from({ length: 40 }, (_, i) => `component "Service ${i}" as s${i}`);
+  const source = ["@startuml", ...nodes, "@enduml"].join("\n");
+  const fresh = await render(source);
+  const previousLayout = stored(fresh.layout);
+  for (const n of Object.values(previousLayout.nodes)) n.x = n.y = 0;
+  const result = await render(source, { previousLayout });
+  assert.match(notUsed(result)[0], /much larger than with a new layout/);
+  assert.deepEqual(result.excalidraw, fresh.excalidraw);
+});
+
 // The function behind `previousLayout`, with what only later options need.
 
 /** A laid-out model and what `arrangeGraph` needs to keep all of it. */
@@ -682,6 +622,29 @@ test("other nodes make way for an exact position", async () => {
     b.y >= now.y + now.height ||
     now.y >= b.y + b.height;
   assert.ok(apart);
+});
+
+test("no other node lies under an exact node and no edge runs through one", async () => {
+  // The last ones have exact nodes on both sides of what has to make way.
+  for (const seed of [...Array(60).keys(), 253, 265, 463, 530, 660, 815, 1021]) {
+    const { model, input, put } = await arranged(sourceOf(randomDiagram(5000 + seed)));
+    const r = prng(seed + 1);
+    const all = [...model.nodes.values()].filter((n) => !n.removed);
+    const exact = new Set();
+    for (let i = 0; i < r.int(1, 3); i++) {
+      const node = r.pick(all);
+      if (node.container) continue;
+      const { x, y } = input.nodes.get(node);
+      put(node.id, { x: x + r.int(-250, 250), y: y + r.int(-250, 250) });
+      exact.add(node.id);
+    }
+    const places = [...exact].map((id) => ({ ...input.nodes.get(model.nodes.get(id)) }));
+    assert.equal(await arrangeGraph(model, input), null, `seed ${seed}`);
+    const after = snapshotLayout(model, { x: 0, y: 0 });
+    assert.deepEqual(problemsOf(after, exact), [], `seed ${seed}`);
+    for (const [i, id] of [...exact].entries())
+      assert.deepEqual([after.nodes[id].x, after.nodes[id].y], [places[i].x, places[i].y]);
+  }
 });
 
 test("the work is limited, and a thousand nodes stay well within the limit", async () => {
