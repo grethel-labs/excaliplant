@@ -254,14 +254,14 @@ test("--graph-data reports invalid JSON, invalid data and unknown fields", () =>
   const invalid = run(["--graph-data"], '{"version":1,"nodes":[{"id":"a","parent":"ghost"}]}');
   assert.equal(invalid.status, 1);
   assert.match(invalid.stderr, /nodes\[0\]\.parent: unknown node "ghost"/);
-  const unknown = '{"version":1,"nodes":[{"id":"a","status":"ok"}]}';
+  const unknown = '{"version":1,"nodes":[{"id":"a","owner":"x"}]}';
   const warned = run(["--graph-data"], unknown);
   assert.equal(warned.status, 0);
-  assert.match(warned.stderr, /warning: nodes\[0\]\.status: unknown field/);
+  assert.match(warned.stderr, /warning: nodes\[0\]\.owner: unknown field/);
   assert.equal(run(["--graph-data", "-q"], unknown).stderr, "");
   const strict = run(["--graph-data", "--strict"], unknown);
   assert.equal(strict.status, 1);
-  assert.match(strict.stderr, /nodes\[0\]\.status: unknown field/);
+  assert.match(strict.stderr, /nodes\[0\]\.owner: unknown field/);
   const big = run(["--graph-data", "--max-input-bytes", "20"], '{"version":1,"nodes":[]}');
   assert.equal(big.status, 1);
   assert.match(big.stderr, /exceeds 20 bytes/);

@@ -3,6 +3,7 @@
  * @module diagrams/sequence
  */
 
+import { drawMarks } from "../../draw/marks.mjs";
 import { defineDiagram } from "../../core/registry.mjs";
 import { roleStyle, themeColor } from "../../draw/theme.mjs";
 import { SHAPES } from "../../draw/shapes.mjs";
@@ -211,7 +212,18 @@ function drawSequence(laid, c) {
             );
           }
         };
-        c.withHookAlias(p.id, () => c.group(drawHead));
+        c.withHookAlias(p.id, () => {
+          const start = c.elements.length;
+          c.group(drawHead);
+          // The status goes on the head at the top only, not on the repeated one at the foot.
+          if (!it.foot) {
+            const [iw] = it.icon ?? [0];
+            const corner = it.icon
+              ? { x: it.x + (it.w + iw) / 2, y: it.y, limit: it.x + (it.w - iw) / 2 }
+              : { x: it.x + it.w - 3, y: it.y, limit: it.x };
+            drawMarks(c, p.id, corner, c.elements[start]);
+          }
+        });
         break;
       }
       case "message": {

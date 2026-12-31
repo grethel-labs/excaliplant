@@ -44,6 +44,10 @@
       "types": "./types/browser/live.d.mts",
       "default": "./src/browser/live.mjs"
     },
+    "./status": {
+      "types": "./types/browser/status.d.mts",
+      "default": "./src/browser/status.mjs"
+    },
     "./preprocess": "./src/core/preprocess/preprocessor.mjs",
     "./registry": "./src/core/registry.mjs",
     "./markdown": "./src/markdown/index.mjs",

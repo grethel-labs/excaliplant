@@ -9,6 +9,8 @@ import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
 import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
+import { drawMarks } from "../../draw/marks.mjs";
+import { STATUS_SIZE } from "../../draw/status.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
@@ -82,9 +84,13 @@ export function drawGraph(model, canvas) {
     const { element, token } = identities.nodes.get(node.id);
     return canvas.withElement(element, () => canvas.withHookAlias(node.id, draw, node), token);
   };
+  /** @type {Map<string, any>} First primitive of each node, where a live status keeps its place. */
+  const firsts = new Map();
   for (const node of nodes) {
+    const start = canvas.elements.length;
     const id = drawPartsOf(node, () => canvas.group(() => drawNode(node, canvas, theme, headers)));
     if (id) ids.set(node.id, id);
+    if (canvas.elements.length > start) firsts.set(node.id, canvas.elements[start]);
   }
   // Edge label backdrops take the colour of the innermost container below them.
   const containers = nodes.filter((n) => n.container).sort((a, b) => b.depth - a.depth);
@@ -115,6 +121,55 @@ export function drawGraph(model, canvas) {
   // Container titles last: placed where lines cross least, drawn above the lines.
   for (const { node, draw } of headers)
     drawPartsOf(node, () => canvas.withPart("title", () => draw(obstacles, backgroundAt)));
+  // Status and badges on top of everything. They take no part in the layout.
+  if (canvas.marks.size || canvas.liveStatus) {
+    for (const node of nodes)
+      drawPartsOf(node, () => drawMarks(canvas, node.id, markAnchor(node), firsts.get(node.id)));
+  }
+}
+
+/**
+ * Where the status of a node or group sits: on the outline at the top right
+ * corner of its shape, a little inside, centred on the top line.
+ * @param {GraphNode} node
+ * @returns {import("../../draw/status.mjs").MarkAnchor}
+ */
+export function markAnchor(node) {
+  const { x, y, width: w, height: h } = node;
+  const geo = node.data.geo;
+  const inset = 3;
+  if (geo?.placement === "below") {
+    // The shape is the icon above the label.
+    const [iw] = geo.icon;
+    const left = x + (w - iw) / 2;
+    // Icons are small: the symbol sits on their corner and covers little of them.
+    return { x: left + iw, y, limit: left };
+  }
+  if (node.shape === "diamond") {
+    return { x: x + w * 0.75, y: y + h * 0.25, limit: x };
+  }
+  if (
+    node.shape === "usecase" ||
+    node.shape === "circle" ||
+    node.shape === "cloud" ||
+    node.data.round
+  ) {
+    // The point of the ellipse at 45 degrees. The corner of its box is far off the line.
+    const quarter = Math.SQRT1_2 / 2;
+    return { x: x + w / 2 + w * quarter, y: y + h / 2 - h * quarter, limit: x };
+  }
+  if (node.container) {
+    // On the corner itself, so that it keeps away from the marks of nodes inside.
+    const top =
+      node.shape === "package" || node.shape === "folder" ? y + (geo?.headerHeight ?? 0) : y;
+    return { x: x + w, y: top, limit: x };
+  }
+  if (geo?.generics) {
+    // The type parameter box sticks out of the top right corner.
+    const gw = geo.generics.width + 10;
+    return { x: x + w - gw - STATUS_SIZE / 2 - 2, y, limit: x };
+  }
+  return { x: x + w - inset, y, limit: x };
 }
 
 /**

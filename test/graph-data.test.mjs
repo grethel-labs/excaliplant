@@ -566,7 +566,7 @@ test("unknown fields are reported and ignored, or rejected in strict mode", asyn
   const data = {
     version: 1,
     theme: "x",
-    nodes: [{ id: "a", status: "ok", colors: { glow: "red" } }, { id: "b" }],
+    nodes: [{ id: "a", owner: "x", colors: { glow: "red" } }, { id: "b" }],
     edges: [{ from: "a", to: "b", weight: 3 }],
   };
   const result = await renderGraph(data, OPTIONS);
@@ -574,7 +574,7 @@ test("unknown fields are reported and ignored, or rejected in strict mode", asyn
     result.diagnostics.map((d) => d.message),
     [
       "theme: unknown field",
-      "nodes[0].status: unknown field",
+      "nodes[0].owner: unknown field",
       "nodes[0].colors.glow: unknown field",
       "edges[0].weight: unknown field",
     ],

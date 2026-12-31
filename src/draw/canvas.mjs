@@ -58,6 +58,9 @@ export const NATIVE_HEADS = new Set([
 /** @typedef {[number, number]} Point */
 /** @typedef {import("../syntax/hooks.mjs").Hook} Hook */
 /** @typedef {import("../syntax/hooks.mjs").Tooltip} Tooltip */
+/** @typedef {import("../syntax/hooks.mjs").Status} Status */
+/** @typedef {import("../syntax/hooks.mjs").Badge} Badge */
+/** @typedef {{ status?: Status, badges: Badge[] }} Marks */
 /** @typedef {{ parent: HookOwner | null }} HookOwner */
 
 /**
@@ -127,7 +130,7 @@ function cyclicHooks(parents) {
 /** @public */
 export class Canvas {
   /**
-   * @param {{ seed: number, theme: import("./theme.mjs").Theme, maxElements?: number, hooks?: Hook[], tooltips?: Tooltip[] }} options
+   * @param {{ seed: number, theme: import("./theme.mjs").Theme, maxElements?: number, hooks?: Hook[], tooltips?: Tooltip[], statuses?: Status[], badges?: Badge[], liveStatus?: boolean }} options
    */
   constructor(options) {
     this.theme = options.theme;
@@ -164,6 +167,99 @@ export class Canvas {
     for (const tooltip of options.tooltips ?? []) {
       if (tooltip.selector === "alias") this.interactionAliases.set(tooltip.target, []);
     }
+    /** Status and badges by node alias. @type {Map<string, Marks>} */
+    this.marks = new Map();
+    for (const status of options.statuses ?? []) this.#marksFor(status.target).status = status;
+    for (const badge of options.badges ?? []) this.#marksFor(badge.target).badges.push(badge);
+    /** Whether a status symbol keeps its place for `setStatus` in the browser. */
+    this.liveStatus = options.liveStatus === true;
+    /** @type {Set<string>} */
+    this.markedAliases = new Set();
+    /** Set once a diagram module asks for marks: only those can show them. */
+    this.marksSupported = false;
+  }
+
+  /** @param {string} alias */
+  #marksFor(alias) {
+    let marks = this.marks.get(alias);
+    if (!marks) this.marks.set(alias, (marks = { badges: [] }));
+    return marks;
+  }
+
+  /**
+   * The status and badges written for a node or group. A diagram module that
+   * shows them calls this for each node and draws what it gets.
+   * @param {string} alias
+   * @returns {Marks | undefined}
+   */
+  marksOf(alias) {
+    this.marksSupported = true;
+    const marks = this.marks.get(alias);
+    if (marks) this.markedAliases.add(alias);
+    return marks;
+  }
+
+  /**
+   * Report the targets of `@status` and `@badge` that nothing drew.
+   * @param {(kind: "status" | "badge", line: number, message: string) => void} reportError
+   */
+  reportUnusedMarks(reportError) {
+    /** @type {(Status | Badge)[]} */
+    const written = [];
+    for (const [alias, { status, badges }] of this.marks) {
+      if (this.markedAliases.has(alias)) continue;
+      if (status) written.push(status);
+      written.push(...badges);
+    }
+    written.sort((a, b) => a.line - b.line);
+    for (const item of written) {
+      const kind = "state" in item ? "status" : "badge";
+      const directive = `@${kind}`;
+      reportError(
+        kind,
+        item.line,
+        this.marksSupported
+          ? `Unknown ${directive} target "alias:${item.target}"`
+          : `${directive} is not supported in this diagram type`,
+      );
+    }
+  }
+
+  /**
+   * Draw a status symbol or a badge. Every primitive of `draw` is marked as part
+   * of it, and the first one carries its text alternative for screen readers.
+   * @template T
+   * @param {{ kind: "status" | "badge", state?: string, alt: string }} mark
+   * @param {() => T} draw
+   * @returns {T}
+   */
+  markPart({ kind, state, alt }, draw) {
+    const start = this.elements.length;
+    const result = draw();
+    for (let i = start; i < this.elements.length; i++) {
+      const part = this.elements[i];
+      part.customData = {
+        ...part.customData,
+        excaliplantMark: { kind, ...(state && { state }), ...(i === start && { alt }) },
+      };
+    }
+    return result;
+  }
+
+  /**
+   * Remember where the status symbol of a node would sit, with the colours of
+   * all statuses, so that a browser can show one later. Stored on one primitive
+   * of the node.
+   * @param {any} element A primitive of the node.
+   * @param {number} x Centre of the symbol.
+   * @param {number} y
+   * @param {string} colors
+   */
+  markSlot(element, x, y, colors) {
+    element.customData = {
+      ...element.customData,
+      excaliplantStatusSlot: { x: round(x), y: round(y), colors },
+    };
   }
 
   /** @returns {number} */
@@ -771,6 +867,13 @@ export class Canvas {
     for (const e of this.elements) {
       e.x = round(e.x + dx);
       e.y = round(e.y + dy);
+      const slot = e.customData?.excaliplantStatusSlot;
+      if (slot) {
+        e.customData = {
+          ...e.customData,
+          excaliplantStatusSlot: { ...slot, x: round(slot.x + dx), y: round(slot.y + dy) },
+        };
+      }
     }
   }
 }

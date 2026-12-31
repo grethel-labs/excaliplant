@@ -115,7 +115,7 @@ export async function render(source, options = {}) {
 
 /**
  * Options of {@link renderGraph}: the rendering options that apply to data.
- * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "layoutCache">} GraphOptions
+ * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "layoutCache" | "liveStatus">} GraphOptions
  */
 
 /**

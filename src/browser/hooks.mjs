@@ -8,6 +8,9 @@ const VARIANT = "g[data-excaliplant-variant]";
 const HOOK_NAME = /^(?:[A-Za-z_][A-Za-z0-9_-]{0,63}|@line:[0-9]{1,15}:[0-9]{1,15})$/;
 const bindings = new WeakMap();
 
+/** A status symbol or badge says nothing about the name of its node or what to focus. @param {Element} element */
+const isMark = (element) => element.hasAttribute("data-excaliplant-mark");
+
 /** @typedef {"base" | "hover" | "click"} State */
 /** @typedef {{ id: string | undefined, classes: string[], type: "hover" | "click", active: boolean, elementId: string, sourceElementId?: string, clickMode?: "button" }} HookEventDetail */
 /** @typedef {{ id: string | undefined, classes: string[], hovered: Element | null, selected: boolean, pressed: number, button: boolean, state: State, parts: Part[], representative: Part | null, parent: string | null, clickFromChildren: boolean }} Hook */
@@ -158,9 +161,9 @@ export function bindHooks(svg) {
     /** @type {Map<Element, Map<string, string>>} */
     const wanted = new Map();
     for (const hook of hooks.values()) {
-      const candidates = hook.parts.some((part) => part.link)
-        ? hook.parts.filter((part) => part.link)
-        : hook.parts;
+      const linked = hook.parts.filter((part) => part.link);
+      const named = hook.parts.filter((part) => !isMark(part.element));
+      const candidates = linked.length ? linked : named.length ? named : hook.parts;
       // Focus is on the previous control, so keep it when it is still suitable.
       const part =
         candidates.find(({ element }) => element === hook.representative?.element) ?? candidates[0];
@@ -169,6 +172,7 @@ export function bindHooks(svg) {
       controls.set(control, part);
       let label = "";
       for (const sibling of hook.parts) {
+        if (isMark(sibling.element)) continue;
         label = sibling.variants.get("base").textContent.trim();
         if (label) break;
       }

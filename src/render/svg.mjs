@@ -276,8 +276,9 @@ function readHook(el) {
     parent: isHookName(hook.parent) ? hook.parent : null,
     clickFromChildren: hook.clickFromChildren === true,
     button: hook.clickMode === "button",
-    hover: styleHookElement(el, hook.hover),
-    click: styleHookElement(el, hook.click),
+    // A status symbol or badge keeps its colours when its node is hovered or clicked.
+    hover: readMark(el) ? el : styleHookElement(el, hook.hover),
+    click: readMark(el) ? el : styleHookElement(el, hook.click),
   };
 }
 
@@ -323,13 +324,72 @@ function elementAttributes(el) {
   return out;
 }
 
+const STATUS_STATES = new Set(["ok", "warning", "error", "busy", "off", "unknown"]);
+const SLOT_COLOR = "(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|transparent)";
+const SLOT_COLORS = new RegExp(
+  `^(?:${SLOT_COLOR},${SLOT_COLOR},${SLOT_COLOR};){5}${SLOT_COLOR},${SLOT_COLOR},${SLOT_COLOR}$`,
+);
+
+/**
+ * The part of a status symbol or badge that a primitive is, from the scene.
+ * @param {any} el
+ * @returns {{ kind: "status" | "badge", state: string | null, alt: string | null } | null}
+ */
+function readMark(el) {
+  const mark = el.customData?.excaliplantMark;
+  if (mark?.kind !== "status" && mark?.kind !== "badge") return null;
+  return {
+    kind: mark.kind,
+    state: mark.kind === "status" && STATUS_STATES.has(mark.state) ? mark.state : null,
+    alt: typeof mark.alt === "string" && mark.alt.trim() ? mark.alt : null,
+  };
+}
+
+/**
+ * Attributes of the primitives of a status symbol or badge, and of the one that
+ * keeps the place for a status a browser shows later. The first primitive of a
+ * mark is its image for screen readers, the others are hidden from them.
+ * @param {any} el
+ * @param {ReturnType<typeof readMark>} mark
+ */
+function markAttributes(el, mark) {
+  let out = "";
+  if (mark) {
+    out += ` data-excaliplant-mark="${mark.kind}"`;
+    if (mark.state) out += ` data-excaliplant-status="${mark.state}"`;
+    out += mark.alt
+      ? ` role="img" aria-label="${escapeXml(xmlText(mark.alt))}"`
+      : ' aria-hidden="true"';
+  }
+  const slot = el.customData?.excaliplantStatusSlot;
+  if (
+    Number.isFinite(slot?.x) &&
+    Number.isFinite(slot?.y) &&
+    typeof slot.colors === "string" &&
+    SLOT_COLORS.test(slot.colors)
+  ) {
+    out += ` data-excaliplant-status-slot="${num(slot.x)} ${num(slot.y)}" data-excaliplant-status-colors="${slot.colors}"`;
+  }
+  return out;
+}
+
+/** Text that XML can carry. @param {string} value */
+function xmlText(value) {
+  return value.replace(
+    /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/gu,
+    "\uFFFD",
+  );
+}
+
 /** @param {any} el @param {string} bg @param {HookVariants | undefined} hook @param {boolean} interactive */
 function renderElement(el, bg, hook, interactive) {
-  const identity = interactive ? elementAttributes(el) : "";
+  const mark = interactive ? readMark(el) : null;
+  const identity = interactive ? elementAttributes(el) + markAttributes(el, mark) : "";
   const body = renderBody(el, bg);
   const opacity = el.opacity < 100 ? ` opacity="${num(el.opacity / 100)}"` : "";
   const link = typeof el.link === "string" && /^(https?:|mailto:)/i.test(el.link) ? el.link : null;
-  const title = tooltipTitle(el.customData?.excaliplantTooltip);
+  // A status symbol or badge says what it is, not what the node around it is.
+  const title = tooltipTitle(mark ? mark.alt : el.customData?.excaliplantTooltip);
   if (!hook && !(interactive && title))
     return body ? wrapLink(`<g${identity}${opacity}>${title}${body}</g>`, link) : "";
   const geometry = interactionHitRegion(el, bg);

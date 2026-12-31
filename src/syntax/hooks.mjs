@@ -2,6 +2,13 @@
 
 import { LimitError, ParseError } from "../core/errors.mjs";
 import { parseStyleProperty } from "./skin.mjs";
+import {
+  MAX_BADGES,
+  MAX_BADGE_LENGTH,
+  MAX_STATUS_TEXT,
+  STATUS_STATES,
+  isStatusState,
+} from "../draw/status.mjs";
 
 /** @typedef {import("../draw/theme.mjs").RoleStyle} RoleStyle */
 /** @typedef {import("../core/diagnostics.mjs").Diagnostics} Diagnostics */
@@ -24,6 +31,23 @@ import { parseStyleProperty } from "./skin.mjs";
 
 /** @typedef {Pick<Hook, "selector" | "target" | "line"> & { text: string }} Tooltip */
 
+/**
+ * The status of a node or group, from `@status` or graph data.
+ * @typedef {object} Status
+ * @property {string} target Alias of the node or group.
+ * @property {import("../draw/status.mjs").StatusState} state
+ * @property {string} [text] Text alternative of the symbol.
+ * @property {number} line Source line, 0 for graph data.
+ */
+
+/**
+ * A badge on a node or group, from `@badge` or graph data.
+ * @typedef {object} Badge
+ * @property {string} target Alias of the node or group.
+ * @property {string} text
+ * @property {number} line Source line, 0 for graph data.
+ */
+
 /** @param {Diagnostics} diagnostics @param {number} line @param {string} message */
 export function reportHookError(diagnostics, line, message) {
   if (diagnostics.strict) throw new ParseError(message, { line, code: "INVALID_HOOK" });
@@ -36,19 +60,39 @@ export function reportTooltipError(diagnostics, line, message) {
   diagnostics.warn(message, line);
 }
 
+/** @param {Diagnostics} diagnostics @param {number} line @param {string} message */
+export function reportStatusError(diagnostics, line, message) {
+  if (diagnostics.strict) throw new ParseError(message, { line, code: "INVALID_STATUS" });
+  diagnostics.warn(message, line);
+}
+
+/** @param {Diagnostics} diagnostics @param {number} line @param {string} message */
+export function reportBadgeError(diagnostics, line, message) {
+  if (diagnostics.strict) throw new ParseError(message, { line, code: "INVALID_BADGE" });
+  diagnostics.warn(message, line);
+}
+
 /**
- * Remove consecutive hook and tooltip directives in a page's preamble. The first body line
- * ends the preamble so notes, diagram labels and raw payloads retain their text.
+ * Remove consecutive hook, tooltip, status and badge directives in a page's preamble. The first
+ * body line ends the preamble so notes, diagram labels and raw payloads retain their text.
  * @param {SourceLine[]} lines
  * @param {Diagnostics} diagnostics
  * @param {{ raw?: boolean, maxTextLength: number }} options
- * @returns {{ lines: SourceLine[], hooks: Hook[], tooltips: Tooltip[] }}
+ * @returns {{ lines: SourceLine[], hooks: Hook[], tooltips: Tooltip[], statuses: Status[], badges: Badge[] }}
  */
 export function extractInteractions(lines, diagnostics, options) {
   /** @type {Hook[]} */
   const hooks = [];
   /** @type {Tooltip[]} */
   const tooltips = [];
+  /** @type {Status[]} */
+  const statuses = [];
+  /** @type {Badge[]} */
+  const badges = [];
+  /** @type {Map<string, number>} Badges by target. */
+  const badgeCounts = new Map();
+  /** @type {Set<string>} */
+  const statusTargets = new Set();
   /** @type {Map<string, Hook>} */
   const byId = new Map();
   /** @type {Map<string, Pick<Hook, "hover" | "click">>} */
@@ -71,6 +115,47 @@ export function extractInteractions(lines, diagnostics, options) {
           throw new LimitError(`Tooltip longer than ${options.maxTextLength} characters`, { line });
         tooltips.push(tooltip);
       }
+      continue;
+    }
+    if (/^@status(?:\s|$)/i.test(trimmed)) {
+      const status = parseStatus(trimmed, line);
+      if (!status && options.raw) break;
+      found = true;
+      if (!status) {
+        reportStatusError(diagnostics, line, "Invalid @status declaration");
+      } else if (!isStatusState(status.state)) {
+        reportStatusError(
+          diagnostics,
+          line,
+          `Unknown status "${status.state}", use ${STATUS_STATES.join(", ")}`,
+        );
+      } else if (status.text !== undefined && status.text.length > MAX_STATUS_TEXT) {
+        throw new LimitError(`Status text longer than ${MAX_STATUS_TEXT} characters`, { line });
+      } else if (statusTargets.has(status.target)) {
+        reportStatusError(diagnostics, line, `Duplicate status for "alias:${status.target}"`);
+      } else {
+        statusTargets.add(status.target);
+        statuses.push(/** @type {Status} */ (status));
+      }
+      continue;
+    }
+    if (/^@badge(?:\s|$)/i.test(trimmed)) {
+      const badge = parseBadge(trimmed, line);
+      if (!badge && options.raw) break;
+      found = true;
+      if (!badge) {
+        reportBadgeError(diagnostics, line, "Invalid @badge declaration");
+        continue;
+      }
+      if (badge.text.length > MAX_BADGE_LENGTH)
+        throw new LimitError(`Badge text longer than ${MAX_BADGE_LENGTH} characters`, { line });
+      const count = badgeCounts.get(badge.target) ?? 0;
+      if (count >= MAX_BADGES)
+        throw new LimitError(`More than ${MAX_BADGES} badges for "alias:${badge.target}"`, {
+          line,
+        });
+      badgeCounts.set(badge.target, count + 1);
+      badges.push(badge);
       continue;
     }
     if (!/^@hook(?:\s|$)/i.test(trimmed)) break;
@@ -175,7 +260,61 @@ export function extractInteractions(lines, diagnostics, options) {
     hook.hover = { ...hover, ...hook.hover };
     hook.click = { ...click, ...hook.click };
   }
-  return { lines: found ? lines.slice(index) : lines, hooks, tooltips };
+  return { lines: found ? lines.slice(index) : lines, hooks, tooltips, statuses, badges };
+}
+
+/** One line of plain text: no control characters and no noncharacters. */
+const SINGLE_LINE = /^[^\u0000-\u001f\u007f-\u009f\uD800-\uDFFF\uFFFE\uFFFF]+$/u;
+
+/**
+ * Decode a JSON string literal into one line of text.
+ * @param {string} literal
+ * @returns {string | null}
+ */
+function singleLine(literal) {
+  try {
+    const text = JSON.parse(literal);
+    return typeof text === "string" && text.trim() && SINGLE_LINE.test(text) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `@status alias:<target> <status> ["text"]`. The status word is checked by the caller.
+ * @param {string} directive
+ * @param {number} line
+ * @returns {(Omit<Status, "state"> & { state: string }) | null}
+ */
+function parseStatus(directive, line) {
+  const match =
+    /^@status\s+alias:(?:"([^"\r\n]+)"|([^"\s]+))\s+([^\s"]+)(?:\s+("[^\r\n]*"))?$/i.exec(
+      directive,
+    );
+  if (!match) return null;
+  const [, quoted, token, state, literal] = match;
+  const text = literal === undefined ? undefined : singleLine(literal);
+  if (text === null) return null;
+  return {
+    target: quoted ?? token,
+    state: state.toLowerCase(),
+    ...(text !== undefined && { text }),
+    line,
+  };
+}
+
+/**
+ * `@badge alias:<target> "<text>"`.
+ * @param {string} directive
+ * @param {number} line
+ * @returns {Badge | null}
+ */
+function parseBadge(directive, line) {
+  const match = /^@badge\s+alias:(?:"([^"\r\n]+)"|([^"\s]+))\s+("[^\r\n]*")$/i.exec(directive);
+  if (!match) return null;
+  const [, quoted, token, literal] = match;
+  const text = singleLine(literal);
+  return text === null ? null : { target: quoted ?? token, text, line };
 }
 
 /** @param {string} directive @param {number} line @returns {Tooltip | null} */
