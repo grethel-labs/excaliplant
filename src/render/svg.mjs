@@ -112,19 +112,23 @@ export function planSvg(doc, options = {}) {
 }
 
 /**
+ * CSS that loads Excalifont as the options say, or nothing.
+ * @param {Pick<SvgOptions, "embedFont" | "fontUrl">} options
+ */
+export function fontFaceRule({ embedFont, fontUrl }) {
+  if (embedFont === false) return "";
+  return fontUrl === undefined ? excalifontFaceCss() : urlFaceCss(fontUrl);
+}
+
+/**
  * Assemble the SVG document around the markup of its elements.
  * @param {SvgPlan} plan
  * @param {string} body
  * @param {SvgOptions} [options]
  */
 export function wrapSvg({ width: w, height: h, background, transform }, body, options = {}) {
-  const css =
-    options.embedFont === false
-      ? ""
-      : options.fontUrl === undefined
-        ? excalifontFaceCss()
-        : // `&` starts a character reference inside <style> in SVG/HTML markup.
-          urlFaceCss(options.fontUrl).replaceAll("&", "&amp;");
+  // `&` starts a character reference inside <style> in SVG/HTML markup.
+  const css = fontFaceRule(options).replaceAll("&", "&amp;");
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`,
     `<defs><style>${css}text{font-family:Excalifont,"Segoe UI Emoji",sans-serif;white-space:pre;}</style></defs>`,

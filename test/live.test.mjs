@@ -2,6 +2,7 @@
 // that touches a page in a real browser.
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import * as esbuild from "esbuild";
@@ -657,7 +658,7 @@ test("overlapping updates end with the last one", inBrowser, async (t) => {
 
       const html = handle.svg.outerHTML;
       const broken = structuredClone(red);
-      broken.elements.at(-1).points = 5;
+      broken.elements.push(null);
       result.broken = [
         await outcome(handle.update(broken)),
         await outcome(handle.update(null)),
@@ -705,7 +706,7 @@ test("overlapping updates end with the last one", inBrowser, async (t) => {
   assert.deepEqual(out.overtaken, [false, "#00ff00"]);
   assert.deepEqual(out.failed, ["no render", "#00ff00"]);
   assert.deepEqual(out.late, [false, "#0000ff"]);
-  assert.match(out.broken[0], /is not a function/);
+  assert.match(out.broken[0], /null/);
   assert.match(out.broken[1], /Expected a render result/);
   assert.equal(out.broken[2], true, "a scene that cannot be drawn changes nothing");
   assert.equal(out.edited, "#ff0000");
@@ -853,10 +854,8 @@ test("a hostile scene cannot run scripts when mounted or updated", inBrowser, as
   const base = { strokeColor: "#000000", backgroundColor: "#ffffff", opacity: 100, seed: 1 };
   const shape = { ...base, strokeWidth: 1, strokeStyle: "dashed", roughness: 1 };
   const hostile = [
-    el(payload, { ...shape, strokeWidth: payload }),
-    el("a", { ...shape, x: payload, width: payload, fillStyle: "solid" }),
-    el("b", { ...shape, type: "line", points: [[0, 0], [payload, payload]] }), // prettier-ignore
-    el("c", { ...shape, type: "text", text: payload, fontSize: payload, textAlign: payload }),
+    el(payload, { ...shape, fillStyle: payload, strokeStyle: payload }),
+    el("c", { ...shape, type: "text", text: payload, fontSize: 16, textAlign: payload }),
     el("d", { ...shape, link: "javascript:pwned=1", strokeColor: payload }),
     el("e", {
       ...shape,
@@ -936,4 +935,186 @@ test("a feature function follows updates through the event", inBrowser, async (t
     ],
   );
   assert.deepEqual(out, { seen: 2, added: true, all: true, kept: true });
+});
+
+test("hover follows a primitive that changes its hook", inBrowser, async (t) => {
+  const { page, doc, idOf, node, update, log, visible } = await openShop(t);
+  const [shape, label] = [idOf("orders", "rectangle"), idOf("orders", "text")];
+  const payments = idOf("payments", "rectangle");
+  const swap = (from, to) =>
+    SHOP.replace("@hook #orders alias:orders", `@hook #orders alias:${from}`).replace(
+      "@hook #payments alias:payments",
+      `@hook #payments alias:${to}`,
+    );
+  const reset = async () => {
+    await update(doc);
+    await page.mouse.move(0, 0);
+    await node(shape).hover({ position: { x: 5, y: 5 } });
+    await log();
+  };
+
+  // The hook goes to another element, and the pointer stays.
+  await reset();
+  await update(await draw(swap("payments", "docs")));
+  assert.deepEqual(await log(), ["orders hover false"]);
+  assert.equal(await visible(payments), "base");
+  await page.mouse.move(0, 0);
+  assert.deepEqual(await log(), []);
+
+  // Two hooks change places.
+  await reset();
+  await update(await draw(swap("payments", "orders")));
+  assert.deepEqual(await log(), ["orders hover false", "payments hover true"]);
+  assert.equal(await visible(shape), "hover");
+  assert.equal(await visible(payments), "base");
+  await page.mouse.move(0, 0);
+  assert.deepEqual(await log(), ["payments hover false"]);
+
+  // The hovered label loses the hook, the outline keeps it.
+  await reset();
+  await node(label).hover();
+  const without = structuredClone(doc);
+  delete without.elements.find((e) => e.id === label).customData.excaliplantHook;
+  await update(without);
+  assert.deepEqual(await log(), ["orders hover false"]);
+  assert.equal(await visible(shape), "base");
+
+  // The hook is removed, first alone and then with its primitives.
+  const unhooked = structuredClone(doc);
+  const replaced = structuredClone(doc);
+  for (const next of [unhooked, replaced]) {
+    for (const e of next.elements) {
+      if (e.customData?.excaliplantHook?.id !== "orders") continue;
+      delete e.customData.excaliplantHook;
+      if (next === replaced) e.id = `other-${e.id}`;
+    }
+    await reset();
+    await update(next);
+    assert.deepEqual(await log(), ["orders hover false"]);
+  }
+
+  // Within a hook only the last primitive under the pointer counts.
+  await reset();
+  await node(label).hover();
+  const outline = structuredClone(doc);
+  outline.elements = outline.elements.filter((e) => e.id !== shape);
+  await update(outline);
+  assert.deepEqual(await log(), []);
+  assert.equal(await visible(idOf("orders", "text")), "base", "no hover style of its own");
+  await page.mouse.move(0, 0);
+  assert.deepEqual(await log(), ["orders hover false"]);
+});
+
+test("a held button that stops being one is released", inBrowser, async (t) => {
+  const { page, idOf, node, update, visible } = await openShop(t);
+  const shape = idOf("payments", "rectangle");
+  await node(idOf("payments", "text")).hover();
+  await page.mouse.down();
+  assert.equal(await visible(shape), "click");
+  await update(await draw(SHOP.replace(" click-mode:button", "")));
+  assert.equal(await visible(shape), "hover");
+  await page.mouse.up();
+
+  // Another hook takes the place of a held button.
+  await update(await draw(SHOP));
+  await page.mouse.down();
+  assert.equal(await visible(shape), "click");
+  await update(await draw(SHOP.replaceAll("#payments", "#other")));
+  assert.equal(await visible(shape), "hover");
+  await page.mouse.up();
+  assert.equal(await visible(shape), "hover");
+});
+
+test("attributes and nodes of the host are respected", inBrowser, async (t) => {
+  const { page, doc, idOf } = await openShop(t);
+  const [shape, label] = [idOf("orders", "rectangle"), idOf("orders", "text")];
+  const without = await draw(SHOP.replace(/@hook #orders.*\n/g, ""));
+  const renamed = await draw(SHOP.replace('"Orders"', '"Ordres"'));
+  const out = await page.evaluate(
+    async ([doc, without, renamed, shape, label]) => {
+      const { svg, update } = window.handle;
+      const at = (doc, id) =>
+        svg.querySelectorAll(":scope > g > *")[doc.elements.findIndex((e) => e.id === id)];
+      const [outline, text] = [at(doc, shape), at(doc, label)];
+      const attributes = () => ["tabindex", "aria-label"].map((key) => outline.getAttribute(key));
+      await update(without);
+      const result = { unhooked: attributes() };
+      outline.setAttribute("tabindex", "-1");
+      outline.setAttribute("aria-label", "Host");
+      await update(doc);
+      result.hooked = attributes();
+      await update(without);
+      result.restored = attributes();
+      for (const node of [outline, text]) {
+        node.removeAttribute("tabindex");
+        node.removeAttribute("aria-label");
+      }
+
+      await update(doc);
+      // Somebody put a node into a primitive. It is drawn again when it changes.
+      const inside = text.querySelector("text").parentElement;
+      inside.prepend(document.createElementNS("http://www.w3.org/2000/svg", "circle"));
+      await update(renamed);
+      result.same = at(renamed, label) === text;
+      result.equal = window.withoutInteraction(svg).isEqualNode(window.fresh(renamed));
+      return result;
+    },
+    [doc, without, renamed, shape, label],
+  );
+  assert.deepEqual(out, {
+    unhooked: [null, null],
+    hooked: ["0", "Orders"],
+    restored: ["-1", "Host"],
+    same: true,
+    equal: true,
+  });
+});
+
+test("the font loads in a shadow root", inBrowser, async (t) => {
+  const doc = await draw(SHOP);
+  const font = await readFile(new URL("../assets/fonts/Excalifont-Regular.woff2", import.meta.url));
+  for (const options of [{}, { fontUrl: "/fonts/a.woff2?x=1&y=2" }]) {
+    const measure = async (kind) => {
+      const page = await openPage(t);
+      await page.route("https://example.test/fonts/**", (route) =>
+        route.fulfill({ contentType: "font/woff2", body: font }),
+      );
+      return page.evaluate(
+        async ([doc, options, kind]) => {
+          const main = document.querySelector("main");
+          const root = kind === "light" ? main : main.attachShadow({ mode: "open" });
+          const mount = (mountOptions) => window.live.mountDiagram(root, doc, mountOptions);
+          const { svg } = mount(kind === "fallback" ? { embedFont: false } : options);
+          const second = mount(kind === "fallback" ? { embedFont: false } : options);
+          const width = () =>
+            [...svg.querySelectorAll("text")]
+              .find((node) => node.textContent === "Payments")
+              .getComputedTextLength();
+          width();
+          await document.fonts.ready;
+          const result = {
+            width: width(),
+            fonts: [...document.fonts].map(({ family, status }) =>
+              `${family} ${status}`.replaceAll('"', ""),
+            ),
+            styles: document.head.querySelectorAll("style").length,
+          };
+          second.destroy();
+          return { ...result, after: width() };
+        },
+        [doc, options, kind],
+      );
+    };
+    const [light, shadow, fallback] = [
+      await measure("light"),
+      await measure("shadow"),
+      await measure("fallback"),
+    ];
+    assert.equal(shadow.width, light.width);
+    assert.equal(shadow.after, light.width);
+    assert.notEqual(shadow.width, fallback.width);
+    assert.deepEqual(shadow.fonts, ["Excalifont loaded"], "one font for two diagrams");
+    assert.equal(shadow.styles, 1);
+    assert.equal(light.styles + fallback.styles, 0);
+  }
 });

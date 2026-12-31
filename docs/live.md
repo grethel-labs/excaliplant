@@ -48,6 +48,10 @@ function diffScenes(previous: Scene, next: Scene): SceneDiff;
   update. [Hooks](hooks.md) are bound. Use `onHook(diagram.svg, …)` to listen.
 - Every diagram brings its own font and styles, so a page can show several. With
   many diagrams, `fontUrl` saves a copy of the font in each of them.
+- Browsers load no fonts from styles in a shadow tree. For a container in one,
+  the font is added to the head of the page once and stays there.
+- The font and text styles are inline `<style>` elements. A content security
+  policy that blocks inline styles makes the text fall back to another font.
 - `update()` shows a result before it returns, and a promise as soon as it
   resolves. See [overlapping updates](#overlapping-updates).
 - `destroy()` removes the SVG and unbinds its hooks. Clean up your own feature
@@ -67,7 +71,9 @@ function diffScenes(previous: Scene, next: Scene): SceneDiff;
 - `width`, `height` and `viewBox` of the SVG, once a host has changed them. A
   host that zooms the diagram decides how to react to a new size.
 
-A primitive that gets or loses a link can be drawn again as a new node.
+A primitive that gets or loses a link can be drawn again as a new node. A click
+can get lost when the pressed primitive itself moves in the drawing order or gets
+a link between press and release.
 
 The scene always starts at the top left. When a diagram grows to the left or
 top, all coordinates change, so all primitives count as changed. They stay the

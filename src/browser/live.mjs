@@ -3,7 +3,7 @@
  * @module browser/live
  */
 
-import { planSvg, wrapSvg } from "../render/svg.mjs";
+import { fontFaceRule, planSvg, wrapSvg } from "../render/svg.mjs";
 import { bindHooks } from "./hooks.mjs";
 import { patchNode, placeNode } from "./patch.mjs";
 import {
@@ -42,6 +42,25 @@ export { diffScenes } from "./scene_diff.mjs";
  * node.
  * @typedef {{ data: any, markup: string, node: Element | null }} Entry
  */
+
+/** Styles added to a document, by their CSS. @type {WeakMap<Document, Map<string, Element>>} */
+const documentFonts = new WeakMap();
+
+/**
+ * Browsers ignore `@font-face` in a shadow tree but use the fonts of its
+ * document there. The font stays for other diagrams and later mounts.
+ * @param {Document} page
+ * @param {string} css
+ */
+function addDocumentFont(page, css) {
+  const added = documentFonts.get(page) ?? new Map();
+  documentFonts.set(page, added);
+  if (!css || added.get(css)?.isConnected) return;
+  const style = page.createElement("style");
+  style.textContent = css;
+  (page.head ?? page.documentElement).append(style);
+  added.set(css, style);
+}
 
 /**
  * Add a diagram as inline SVG at the end of a container and keep it up to date.
@@ -247,6 +266,9 @@ export function mountDiagram(container, result, options = {}) {
   }
 
   container.append(svg);
+  if (svg.getRootNode() instanceof view.ShadowRoot) {
+    addDocumentFont(page, fontFaceRule(svgOptions));
+  }
   const unbind = bindHooks(svg);
   return {
     svg,
