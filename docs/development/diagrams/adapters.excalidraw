@@ -40,6 +40,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "cli"
+        },
+        "excaliplantPosition": {
+          "x": 0,
+          "y": 52.5
         }
       }
     },
@@ -229,6 +233,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "markdown"
+        },
+        "excaliplantPosition": {
+          "x": 261,
+          "y": 52.5
         }
       }
     },
@@ -418,6 +426,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "mcp"
+        },
+        "excaliplantPosition": {
+          "x": 568,
+          "y": 52.5
         }
       }
     },
@@ -607,6 +619,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "site"
+        },
+        "excaliplantPosition": {
+          "x": 824,
+          "y": 52.5
         }
       }
     },
@@ -796,6 +812,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "editors"
+        },
+        "excaliplantPosition": {
+          "x": 1039,
+          "y": 52.5
         }
       }
     },
@@ -1005,6 +1025,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "api"
+        },
+        "excaliplantPosition": {
+          "x": 547,
+          "y": 192.5
         }
       }
     },
@@ -1194,6 +1218,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "render"
+        },
+        "excaliplantPosition": {
+          "x": 560,
+          "y": 320.5
         }
       }
     },

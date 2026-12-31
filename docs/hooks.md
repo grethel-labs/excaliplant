@@ -225,6 +225,11 @@ same data as attributes. The default SVG output does not contain them.
 | `data-excaliplant-hidden`                      | `hidden`     |
 | `data-excaliplant-count`                       | `count`      |
 
+In graph diagrams the first primitive of each node and group also has
+`data-excaliplant-position` with its `x y` in the scene, and in a group
+`data-excaliplant-parent` with the ID of that group. The scene has them in
+`customData.excaliplantPosition`. [Moving elements](drag.md) uses them.
+
 An ID with characters that XML cannot represent gives no attributes.
 
 ## Browser API

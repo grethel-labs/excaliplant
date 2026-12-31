@@ -47,6 +47,11 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  * @property {boolean} [exact] Chosen by a person: never moves, may overlap other
  *   exact nodes, and does not stretch its group. An exact group keeps its upper
  *   left corner; the caller moves its content along.
+ * @property {boolean} [moved] The caller put it somewhere else than where it was
+ *   when the routes were made, so they have to be checked against it.
+ * @property {{ x: number, y: number }} [node] A group that was a node before: where that was.
+ * @property {boolean} [fresh] It was not drawn like this before, because a group was collapsed or expanded.
+ * @property {{ x: number, y: number }} [from] Where it was then. Without it, everything makes way for what is exact.
  */
 
 /**
@@ -67,6 +72,8 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  * @property {number} nodeSpacing
  * @property {number} layerSpacing
  * @property {number} [maxWork]
+ * @property {boolean} [straight] When the work is used up, the remaining edges
+ *   are straight lines instead of a failure.
  */
 
 /** Space beside a label along its line. */
@@ -186,8 +193,10 @@ class Arrangement {
   async run() {
     this.takeHeld();
     await this.collectParts();
-    this.settle(null);
-    this.clearExact();
+    if (!this.isSettled()) {
+      this.settle(null);
+      this.clearExact();
+    }
     this.checkSize();
     this.routeEdges();
     this.setBounds();
@@ -427,7 +436,7 @@ class Arrangement {
       const { x, y } = this.inner(parent);
       // The group cannot grow towards what lies before its corner.
       for (const c of items)
-        if ((c.x < parent.x || c.y < parent.y) && !this.isExact(c))
+        if ((c.x < parent.x || c.y < parent.y) && !this.isExact(c) && !this.isAccepted(parent, c))
           this.shift(c, Math.max(0, x - c.x), Math.max(0, y - c.y));
     }
     this.separate(parent, items);
@@ -445,12 +454,20 @@ class Arrangement {
   clearExact() {
     /** @type {SpatialIndex<GraphNode>} */
     const exact = new SpatialIndex();
-    for (const n of this.exact) if (!n.container) exact.add(boxOf(n), n);
+    for (const n of this.exact) exact.add(boxOf(n), n);
     if (!exact.entries.length) return;
     const isCovered = (/** @type {GraphNode} */ n) =>
       !n.container &&
       !this.isExact(n) &&
-      exact.query(boxOf(n)).some((s) => gapBetween(boxOf(s), boxOf(n)) < -0.01);
+      exact
+        .query(boxOf(n))
+        .some(
+          (s) =>
+            !encloses(s, n) &&
+            !this.isApart(s, n.parent) &&
+            gapBetween(boxOf(s), boxOf(n)) < -0.01 &&
+            !this.isAccepted(s, n),
+        );
     for (;;) {
       const groups = new Set(this.nodes.filter(isCovered).map((n) => n.parent));
       if (!groups.size) return;
@@ -465,9 +482,73 @@ class Arrangement {
     }
   }
 
-  /** Exact nodes that belong elsewhere but can lie in the way. @param {GraphNode | null} parent */
+  /**
+   * Exact nodes and groups that belong elsewhere but can lie in the way. For one
+   * at the top level the whole group makes way, unless that is exact as well.
+   * @param {GraphNode | null} parent
+   */
   strays(parent) {
-    return this.exact.filter((n) => !n.container && n.parent && n.parent !== parent);
+    let top = parent;
+    while (top?.parent) top = top.parent;
+    const stays = !!top && this.isExact(top);
+    return this.exact.filter(
+      (n) =>
+        n.parent !== parent &&
+        (n.parent || stays) &&
+        n !== parent &&
+        !(parent && encloses(n, parent)) &&
+        !this.isApart(n, parent),
+    );
+  }
+
+  /**
+   * Whether an exact group and the content of another group do not make way for
+   * each other: when that is in an exact group too, somebody put one group on
+   * the other as they are. Otherwise each would grow around the content of the
+   * other, and grow again with the next render.
+   * @param {GraphNode} stray
+   * @param {GraphNode | null} group
+   */
+  isApart(stray, group) {
+    if (!stray.container) return false;
+    for (let g = group; g; g = g.parent)
+      if (this.isExact(g) && g !== stray && !encloses(g, stray)) return true;
+    return false;
+  }
+
+  /**
+   * Whether the held layout is the one of these exact positions, with nothing
+   * new. Overlaps that people asked for leave more than one way to make room,
+   * so arranging it again could find another one with every render.
+   */
+  isSettled() {
+    return (
+      this.exact.length > 0 &&
+      !this.crowded.size &&
+      this.nodes.every((n) => {
+        const h = this.held.get(n);
+        return !!h?.from && isClose(n.x, h.from.x) && isClose(n.y, h.from.y) && isSameSize(n, h);
+      })
+    );
+  }
+
+  /**
+   * Whether an exact node and another one lie as they did in the held layout.
+   * That layout has found the best place already, and looking for another one
+   * would change the drawing with every render.
+   * @param {GraphNode} a
+   * @param {GraphNode} b
+   */
+  isAccepted(a, b) {
+    if (!this.isExact(a) && !this.isExact(b)) return false;
+    const [p, q] = [this.held.get(a), this.held.get(b)];
+    if (!p?.from || !q?.from) return false;
+    return (
+      isClose(a.x - b.x, p.from.x - q.from.x) &&
+      isClose(a.y - b.y, p.from.y - q.from.y) &&
+      isSameSize(a, p) &&
+      isSameSize(b, q)
+    );
   }
 
   /**
@@ -544,6 +625,7 @@ class Arrangement {
    */
   separate(parent, items) {
     const all = [...items, ...this.strays(parent)];
+    if (all.every((n) => this.isExact(n))) return;
     /** @type {SpatialIndex<GraphNode>} */
     const near = new SpatialIndex();
     for (const n of all) near.add(boxOf(n), n);
@@ -614,11 +696,12 @@ class Arrangement {
    * @returns {number} Not above 0 when there is enough room.
    */
   clearance(a, b, dir, moves) {
-    // An exact node lies on top of another group on purpose, only nodes make way for it.
-    if (a.parent !== b.parent && (a.container || b.container)) return 0;
+    // What is exact lies on top of another group on purpose, only nodes make way for it.
+    if (a.parent !== b.parent && (this.isExact(a) ? b : a).container) return 0;
     if (this.isExact(a) && this.isExact(b)) return 0;
     const axis = dir % 2;
     const [da, db] = [moves?.get(a) ?? 0, moves?.get(b) ?? 0];
+    if (da === db && this.isAccepted(a, b)) return 0;
     const p = shifted(boxOf(a), axis, da);
     const isMoved = da || db || this.isChanged(a) || this.isChanged(b);
     const distance = this.distance(a, b);
@@ -757,7 +840,7 @@ class Arrangement {
     let at;
     if (!taken.entries.length) at = area ? [area.x, area.y] : this.beside(links, size);
     else {
-      const axes = [0, 1].map((axis) => this.axisCost(axis, part, links, items));
+      const axes = [0, 1].map((axis) => this.axisCost(axis, part, links, items, area));
       at = this.search(parent, part, links, taken, area, axes);
     }
     const [dx, dy] = [Math.round(at[0]) - part.box.x, Math.round(at[1]) - part.box.y];
@@ -796,9 +879,10 @@ class Arrangement {
    * @param {Part} part
    * @param {Link[]} links
    * @param {GraphNode[]} items
+   * @param {Box | null} area Space in the group.
    * @returns {{ cost: (v: number) => number, wanted: number[] }}
    */
-  axisCost(axis, part, links, items) {
+  axisCost(axis, part, links, items, area) {
     const flow = axis === (this.lr ? 0 : 1);
     const lo = (/** @type {Box} */ b) => (axis === 0 ? b.x : b.y);
     const len = (/** @type {Box} */ b) => (axis === 0 ? b.w : b.h);
@@ -806,8 +890,10 @@ class Arrangement {
       // Next to the node before it in the source, as the regular layout would.
       const own = this.indexOf(part.roots[0]);
       const earlier = items.filter((n) => this.indexOf(n) < own);
-      const last = boxOf(earlier[earlier.length - 1] ?? items[items.length - 1]);
-      const want = flow ? lo(last) : lo(last) + len(last) + this.gap;
+      const near = earlier[earlier.length - 1] ?? items[items.length - 1];
+      const last = near ? boxOf(near) : (area ?? this.area);
+      // The first in its group, with only nodes from elsewhere around.
+      const want = flow || !near ? lo(last) : lo(last) + len(last) + this.gap;
       return { cost: (v) => 0.4 * Math.abs(v - want), wanted: [want] };
     }
     /** @type {((v: number) => number)[]} */
@@ -1008,7 +1094,7 @@ class Arrangement {
   // Routes ------------------------------------------------------------------
 
   routeEdges() {
-    const changed = new Set(this.nodes.filter((n) => this.isChanged(n)));
+    const changed = new Set(this.nodes.filter((n) => this.held.get(n)?.moved || this.isChanged(n)));
     for (const g of this.nodes) {
       if (!g.container || !g.data.geo?.blocks?.length) continue;
       const { boxes } = titleCandidates(g);
@@ -1067,8 +1153,16 @@ class Arrangement {
     }
     // Short connections first, they have the fewest alternatives.
     open.sort((a, b) => a.length - b.length);
+    const find = (/** @type {GraphEdge} */ edge) => {
+      try {
+        return router.route(edge);
+      } catch (err) {
+        if (this.input.straight && err instanceof GiveUp) return null;
+        throw err;
+      }
+    };
     for (const { edge } of open) {
-      const pts = router.route(edge) ?? (this.exact.length ? this.direct(edge) : null);
+      const pts = find(edge) ?? (this.exact.length ? this.direct(edge) : null);
       if (!pts) throw new GiveUp("a connection has no free way between the nodes");
       edge.points = pts;
       this.setLabels(edge, null, router);
@@ -1165,6 +1259,13 @@ function setBox(n, b) {
   n.width = b.w;
   n.height = b.h;
 }
+
+/** @param {number} a @param {number} b */
+const isClose = (a, b) => Math.abs(a - b) < 0.01;
+
+/** @param {GraphNode} n @param {HeldNode} held */
+const isSameSize = (n, held) =>
+  isClose(n.width, held.width ?? NaN) && isClose(n.height, held.height ?? NaN);
 
 /** Free space between two boxes, negative when they overlap. @param {Box} a @param {Box} b */
 const gapBetween = (a, b) => Math.max(...gapsBetween(a, b));

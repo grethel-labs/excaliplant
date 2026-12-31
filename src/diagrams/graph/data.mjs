@@ -8,6 +8,7 @@
  */
 
 import { GraphDataError, LimitError } from "../../core/errors.mjs";
+import { POSITION_LIMITS } from "../../core/limits.mjs";
 import { NATIVE_HEADS } from "../../draw/canvas.mjs";
 import { GraphModel } from "../../model/graph.mjs";
 import { snapshotLayout } from "../../model/layout_snapshot.mjs";
@@ -73,6 +74,7 @@ import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
  * @property {number | null} [lineWidth] Outline width above 0 and at most 20.
  * @property {GraphDataStatus | null} [status] A status symbol at the top right corner.
  * @property {readonly string[] | null} [badges] Up to 4 short texts next to the status symbol, each up to 24 characters.
+ * @property {import("../../model/positions.mjs").Position | null} [position] Upper left corner in scene coordinates. The render option `positions` wins over it.
  */
 
 /**
@@ -181,6 +183,7 @@ const NODE_FIELDS = new Set([
   "lineWidth",
   "status",
   "badges",
+  "position",
 ]);
 const EDGE_FIELDS = new Set([
   "id",
@@ -200,6 +203,7 @@ const EDGE_FIELDS = new Set([
 const COLOR_FIELDS = new Set(["fill", "stroke", "text"]);
 const EDGE_COLOR_FIELDS = new Set(["stroke"]);
 const STATUS_FIELDS = new Set(["state", "text"]);
+const POSITION_FIELDS = new Set(["x", "y"]);
 const ROOT_FIELDS = new Set(["$schema", "version", "title", "direction", "nodes", "edges"]);
 
 /** Field names by object, as documented in `docs/graph-data.schema.json`. */
@@ -209,6 +213,7 @@ export const GRAPH_DATA_FIELDS = Object.freeze({
   edge: Object.freeze([...EDGE_FIELDS]),
   nodeColors: Object.freeze([...COLOR_FIELDS]),
   status: Object.freeze([...STATUS_FIELDS]),
+  position: Object.freeze([...POSITION_FIELDS]),
   edgeColors: Object.freeze([...EDGE_COLOR_FIELDS]),
 });
 
@@ -328,7 +333,7 @@ export function buildGraphModel(data, ctx) {
       stereotypes: list(item, path, "stereotypes", (value, at) => text(check, value, at)),
       colors: outline(item, path, colors(check, item, path, "colors", COLOR_FIELDS)),
       link: link(check, item, path),
-      data: { literal: true },
+      data: { literal: true, position: positionOf(check, item, path) },
     });
     nodes.push(node);
     indexOf.set(id, i);
@@ -452,6 +457,29 @@ function badgesOf(check, item, path) {
   if (!Array.isArray(raw)) fail(`${path}.badges`, "must be an array");
   if (raw.length > MAX_BADGES) tooMany(`${path}.badges`, MAX_BADGES);
   return raw.map((value, j) => shortText(check, value, `${path}.badges[${j}]`, MAX_BADGE_LENGTH));
+}
+
+/**
+ * The position of a node or group, or undefined.
+ * @param {Check} check
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @returns {import("../../model/positions.mjs").Position | undefined}
+ */
+function positionOf(check, item, path) {
+  const raw = own(item, "position");
+  if (raw === undefined) return undefined;
+  const at = `${path}.position`;
+  const value = object(raw, at);
+  unknownFields(check, value, at, POSITION_FIELDS);
+  const { maxCoordinate } = POSITION_LIMITS;
+  const read = (/** @type {string} */ key) => {
+    const n = own(value, key);
+    if (typeof n !== "number" || !(Math.abs(n) <= maxCoordinate))
+      fail(`${at}.${key}`, `must be a number from -${maxCoordinate} to ${maxCoordinate}`);
+    return n;
+  };
+  return { x: read("x"), y: read("y") };
 }
 
 /**

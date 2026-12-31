@@ -343,7 +343,8 @@ export class Router {
         rails.push(...outline(g, encloses(g, from) && encloses(g, to) ? LEAVING : 0));
       } else {
         closed.add(g);
-        if (!g.parent || !closed.has(g.parent)) wall(boxOf(g), attempt.hard);
+        // An exact group can lie outside of the one that it belongs to.
+        if (!inClosed(g, closed)) wall(boxOf(g), attempt.hard);
       }
     }
     for (const n of this.leaves.query(window)) {
@@ -659,7 +660,7 @@ export class Router {
   }
 
   /**
-   * An edge from a node to itself, on the first side with room.
+   * An edge from a node to itself, on the first side with room, or with the most room.
    * @param {GraphEdge} edge
    * @param {GraphNode} node
    * @returns {Point[]}
@@ -688,12 +689,30 @@ export class Router {
         options.push(axis === 1 ? pts : pts.map(([a, b]) => [b, a]));
       }
     }
-    const none = new Set();
-    return (
-      options.find((pts) => !this.blocked(edge, pts, none) && !this.overlaps(pts)) ??
-      options.find((pts) => !this.blocked(edge, pts, none)) ??
-      options[0]
-    );
+    /** Length inside other nodes, inside groups that do not hold the node, and on other lines. @param {Point[]} pts */
+    const faults = (pts) => {
+      let [nodes, groups] = [0, 0];
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        const near = [...this.leaves.query(spanBox(a, b)), ...this.groups.query(spanBox(a, b))];
+        this.work.spend(1 + near.length);
+        for (const n of near) {
+          if (n === node || encloses(n, node) || encloses(node, n)) continue;
+          const length = Math.max(0, segmentInBox(a, b, inflate(boxOf(n), -1.5)) - 0.5);
+          if (n.container) groups += length;
+          else nodes += length;
+        }
+      }
+      return [nodes, groups, this.overlaps(pts) ? 1 : 0];
+    };
+    let best = options[0];
+    let least = faults(best);
+    for (const pts of options.slice(1)) {
+      const next = faults(pts);
+      const i = next.findIndex((v, k) => v !== least[k]);
+      if (i >= 0 && next[i] < least[i]) [best, least] = [pts, next];
+    }
+    return best;
   }
 }
 

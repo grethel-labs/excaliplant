@@ -220,7 +220,7 @@ test(
     const anchor = part(linked.id).locator("a");
     await anchor.focus();
     await page.keyboard.press("Enter");
-    assert.equal(new URL(page.url()).hash, "#linked");
+    await page.waitForURL((url) => url.hash === "#linked", { timeout: 5000 });
     assert.deepEqual(
       await page.evaluate(() => window.events.at(-1)),
       event("click", true, linked.id, true),
@@ -258,7 +258,7 @@ test(
     assert.equal(await surface.getAttribute("fill"), baseFill);
     const normal = page.locator(`a[href="${url}#normal"]`).first();
     await normal.click({ position: { x: 6, y: 6 } });
-    assert.equal(new URL(page.url()).hash, "#normal");
+    await page.waitForURL((url) => url.hash === "#normal", { timeout: 5000 });
   },
 );
 

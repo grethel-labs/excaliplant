@@ -492,13 +492,29 @@ export function highlightPath(svg, path, options) {
     const motionOk = flow && !motion?.matches;
     symbols = [];
 
+    /**
+     * Name what `draw` adds after its edge or node, for features that move it.
+     * @param {string} kind @param {string} id @param {() => void} draw
+     */
+    const owned = (kind, id, draw) => {
+      const name = `data-excaliplant-path-${kind}`;
+      const [last, signs] = [layer?.lastElementChild ?? null, symbols.length];
+      draw();
+      let el = last ? last.nextElementSibling : layer?.firstElementChild;
+      for (; el; el = el.nextElementSibling) el.setAttribute(name, id);
+      for (const sign of symbols.slice(signs)) sign.setAttribute(name, id);
+    };
     for (const [id, step] of plan.edges) {
-      drawEdge(byElement.get(`edge\n${id}`) ?? [], step, palette[step.state ?? "path"], motionOk);
+      const parts = byElement.get(`edge\n${id}`) ?? [];
+      const colors = palette[step.state ?? "path"];
+      owned("edge", id, () => drawEdge(parts, step, colors, motionOk));
     }
     for (const [id, state] of plan.nodes) {
-      drawNode(byElement.get(`vertex\n${id}`) ?? [], state, palette[state ?? "path"]);
+      const parts = byElement.get(`vertex\n${id}`) ?? [];
+      owned("node", id, () => drawNode(parts, state, palette[state ?? "path"]));
     }
-    for (const id of plan.nodes.keys()) drawMarks(byElement.get(`vertex\n${id}`) ?? []);
+    for (const id of plan.nodes.keys())
+      owned("node", id, () => drawMarks(byElement.get(`vertex\n${id}`) ?? []));
     // Symbols come last, so that no underlay tints them.
     layer.append(...symbols);
     syncMarks();

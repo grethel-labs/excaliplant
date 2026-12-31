@@ -40,6 +40,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "pr"
+        },
+        "excaliplantPosition": {
+          "x": 91,
+          "y": 52.5
         }
       }
     },
@@ -237,6 +241,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "release"
+        },
+        "excaliplantPosition": {
+          "x": 74,
+          "y": 180.5
         }
       }
     },
@@ -430,6 +438,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "pack"
+        },
+        "excaliplantPosition": {
+          "x": 43,
+          "y": 390.5
         }
       }
     },
@@ -627,6 +639,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "npm"
+        },
+        "excaliplantPosition": {
+          "x": 47,
+          "y": 518.5
         }
       }
     },
@@ -816,6 +832,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "plugins"
+        },
+        "excaliplantPosition": {
+          "x": 3,
+          "y": 626.5
         }
       }
     },
@@ -1005,6 +1025,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "mcp"
+        },
+        "excaliplantPosition": {
+          "x": 267,
+          "y": 626.5
         }
       }
     },
@@ -1194,6 +1218,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "pages"
+        },
+        "excaliplantPosition": {
+          "x": 293,
+          "y": 390.5
         }
       }
     },

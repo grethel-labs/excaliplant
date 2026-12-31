@@ -35,7 +35,7 @@ export { diffScenes } from "./scene_diff.mjs";
  *   or the diagram was destroyed. If the promise rejects or the result cannot
  *   be drawn, the diagram stays as it is and the outcome rejects.
  * @property {() => void} destroy Remove the SVG, unbind its hooks and end
- *   `enableConnect()` and `enableGroups()` on it.
+ *   `enableConnect()`, `enableDrag()` and `enableGroups()` on it.
  */
 
 /**
@@ -296,10 +296,10 @@ export function mountDiagram(container, result, options = {}) {
     },
     destroy() {
       destroyed = true;
-      // `enableConnect()` and `enableGroups()` leave their cleanup here. It runs before
-      // the one of the hooks, which may keep attributes that they added.
-      for (const name of ["connect", "groups"])
-        /** @type {any} */ (svg)[Symbol.for(`excaliplant.${name}`)]?.();
+      // `enableConnect()`, `enableDrag()` and `enableGroups()` leave their cleanup here. It
+      // runs before the one of the hooks, which may keep attributes that they added.
+      for (const feature of ["connect", "drag", "groups"])
+        /** @type {any} */ (svg)[Symbol.for(`excaliplant.${feature}`)]?.();
       unbind();
       svg.remove();
     },

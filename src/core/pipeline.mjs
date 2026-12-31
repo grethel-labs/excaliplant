@@ -47,6 +47,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {import("../model/layout_snapshot.mjs").LayoutSnapshot | null} [previousLayout] `layout` of an earlier result of this diagram. Its nodes stay where they are and new ones are fitted in. For graph diagrams.
  * @property {string[]} [collapsed] IDs of groups to draw as one node with the number of elements inside. Untrusted. For graph diagrams.
  * @property {boolean} [collapsible] Draw a control before the title of every group, to collapse and expand it with `enableGroups()` in the browser.
+ * @property {import("../model/positions.mjs").Positions | null} [positions] Chosen positions of nodes and groups by ID, in scene coordinates. The rest is laid out around them. For graph diagrams.
  * @property {boolean} [layoutCache] Set to `false` to bypass the graph layout cache (default: on). The cache never changes the output; it only skips repeated ELK runs for identical graphs.
  */
 
@@ -282,22 +283,45 @@ export async function renderParsed(parsed, options = {}, index = 0) {
   const previousLayout = options.previousLayout ?? undefined;
   if (previousLayout && !module.snapshot)
     ctx.diagnostics.warn(`previousLayout has no effect on ${module.kind} diagrams`);
-  const layoutContext = { ...ctx, aspectRatio, previousLayout };
-  const laid = await module.layout(model, layoutContext);
+  const positions = options.positions ?? undefined;
+  if (positions && !module.snapshot)
+    ctx.diagnostics.warn(`positions has no effect on ${module.kind} diagrams`);
   // Without the kind: one more line can change what an automatic detection picks.
   const seed = stableHash32(`${options.seed ?? "excaliplant"}|${index}|${options.page ?? 0}`);
-  const canvas = new Canvas({
-    seed,
-    theme: ctx.theme,
-    maxElements: ctx.limits.maxElements,
-    hooks,
-    tooltips,
-    statuses,
-    badges,
-    liveStatus: options.liveStatus === true,
-  });
-  module.draw(laid, canvas, layoutContext);
-  decorate(canvas, model.meta);
+  /** @param {any} laid @param {import("./registry.mjs").ModuleContext} context */
+  const draw = (laid, context) => {
+    const canvas = new Canvas({
+      seed,
+      theme: ctx.theme,
+      maxElements: ctx.limits.maxElements,
+      hooks,
+      tooltips,
+      statuses,
+      badges,
+      liveStatus: options.liveStatus === true,
+    });
+    module.draw(laid, canvas, context);
+    decorate(canvas, model.meta);
+    const b = canvas.bounds();
+    // A kept layout also keeps its place in the scene, even if something new lies before 0,0.
+    const origin = (module.snapshot && laid.origin) || { x: 0 - b.x, y: 0 - b.y };
+    return { canvas, origin };
+  };
+  const regularLayout = async () => {
+    // What it reports would be reported again by the layout that uses it.
+    const context = { ...ctx, aspectRatio, diagnostics: new Diagnostics() };
+    const laid = await module.layout(model, context);
+    return /** @type {any} */ (module).snapshot(laid, draw(laid, context).origin);
+  };
+  const layoutContext = {
+    ...ctx,
+    aspectRatio,
+    previousLayout,
+    positions,
+    ...(module.snapshot && { regularLayout }),
+  };
+  const laid = await module.layout(model, layoutContext);
+  const { canvas, origin } = draw(laid, layoutContext);
   if (hooks.length) {
     canvas.applyHooks(drawnTargets(hooks, canvas), (line, message) =>
       reportHookError(ctx.diagnostics, line, message),
@@ -313,9 +337,6 @@ export async function renderParsed(parsed, options = {}, index = 0) {
       (kind === "status" ? reportStatusError : reportBadgeError)(ctx.diagnostics, line, message),
     );
   }
-  const b = canvas.bounds();
-  // A kept layout also keeps its place in the scene, even if something new lies before 0,0.
-  const origin = (module.snapshot && laid.origin) || { x: 0 - b.x, y: 0 - b.y };
   canvas.translate(origin.x, origin.y);
   const document = validateDocument(
     createDocument(canvas.elements, {

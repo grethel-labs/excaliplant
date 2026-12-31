@@ -140,6 +140,9 @@ is plain JSON, contains only elements of the diagram, and does not grow with
 repeated use. A diagram that is collapsed from its first render on has no such
 arrangement, so expanding finds a new one.
 
+[Chosen positions](drag.md#collapsed-groups) of hidden elements count again when
+their group is expanded.
+
 ## Browser API
 
 ```ts
@@ -167,7 +170,7 @@ renders again.
 - A small control reacts to an area of 24 by 24 CSS pixels, and 40 by 40 for
   touch, where that is free.
 - A click or a key on a control is only for the control. [Hooks](hooks.md) and links
-  of the group and [`enableConnect()`](connect.md) do not react. The press is
+  of the group, [`enableConnect()`](connect.md) and [`enableDrag()`](drag.md) do not react. The press is
   marked with `preventDefault()`: a host that drags or pans should leave such
   events alone (`event.defaultPrevented`).
 

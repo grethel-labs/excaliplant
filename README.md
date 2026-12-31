@@ -334,6 +334,14 @@ moves nothing.
 - After many additions a new layout is often tidier, with fewer crossings.
   Render without `previousLayout` when people ask for it.
 
+To put elements at places that people have chosen, pass
+[`positions`](docs/drag.md#stored-positions). Such an element is drawn exactly
+there, and the others make way.
+
+```js
+await render(source, { positions: { router: { x: 240, y: 80 } } });
+```
+
 ### Interactive element hooks
 
 Use the [element hook specification](docs/hooks.md) and [JSON Schema](docs/hooks.schema.json)
@@ -471,6 +479,26 @@ diagram.svg.addEventListener(
 
 See [Collapse and expand groups](docs/groups.md).
 
+### Move elements
+
+`enableDrag()` lets people move nodes and groups with mouse, touch or keyboard. The host gets the new position, stores it and renders with the `positions` option, which puts the element exactly there.
+
+```js
+import { enableDrag } from "@grethel-labs/excaliplant/drag";
+
+let positions = {};
+let { layout } = result;
+const stop = enableDrag(diagram.svg, { grid: 10 });
+diagram.svg.addEventListener("excaliplant:move", async ({ detail }) => {
+  positions = { ...positions, ...detail.positions };
+  const rendering = render(source, { positions, previousLayout: layout });
+  if (await diagram.update(rendering)) ({ layout } = await rendering);
+});
+// Call stop() to leave the mode.
+```
+
+See [Move elements](docs/drag.md).
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element
@@ -505,6 +533,7 @@ or see the [element tooltip specification](docs/tooltips.md).
 | `previousLayout` | —                | `layout` of an earlier result. Existing elements keep their position      |
 | `collapsed`      | —                | IDs of groups to draw as one node                                         |
 | `collapsible`    | `false`          | Draw a control at every group for `enableGroups()`                        |
+| `positions`      | —                | `{ [id]: { x, y } }`. Nodes and groups that are drawn exactly there       |
 | `block`          | `0`              | Block index or `@startuml name`                                           |
 | `page`           | `0`              | Page of a `newpage` document                                              |
 | `strict`         | `false`          | Throw on unrecognised lines instead of warning                            |

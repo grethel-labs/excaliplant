@@ -88,6 +88,7 @@ Every optional field may be `null`, which means the same as leaving it out.
 | `lineWidth`   | Width of the outline, above 0 and at most 20.                                                        |
 | `status`      | `{ "state": "ok", "text": "…" }`, see [status and badges](status.md).                                |
 | `badges`      | Up to 4 short texts, see [status and badges](status.md).                                             |
+| `position`    | `{ "x": 240, "y": 80 }`, the upper left corner. See [stored positions](drag.md#stored-positions).    |
 
 A colour is a colour name such as `red`, `transparent`, or `#rgb`, `#rrggbb` or
 `#rrggbbaa`. Nothing else is a colour: `red-ish`, `red/blue`, `rgb(...)` and

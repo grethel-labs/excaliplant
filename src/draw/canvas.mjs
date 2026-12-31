@@ -268,6 +268,37 @@ export class Canvas {
     };
   }
 
+  /**
+   * Remember where a node or group is, for moving it in a browser. The position
+   * is the corner of its layout box, which a shape need not touch. Stored on one
+   * primitive of the node.
+   * @param {any} element A primitive of the node.
+   * @param {{ x: number, y: number, parent: string | null, fixed: boolean, hidden?: import("../model/positions.mjs").HiddenPositions | null }} place
+   *   `parent` is the group around it, `fixed` a position that somebody chose,
+   *   `hidden` those of what a collapsed group hides. They stay as they are,
+   *   whatever happens to the drawing.
+   */
+  markPosition(element, { x, y, parent, fixed, hidden }) {
+    this.#spendMetadata(parent === null ? 0 : writtenLength(parent));
+    element.customData = {
+      ...element.customData,
+      excaliplantPosition: {
+        x: round(x),
+        y: round(y),
+        ...(parent !== null && { parent }),
+        ...(fixed && { fixed }),
+        ...(hidden && { hidden }),
+      },
+    };
+  }
+
+  /** @param {number} length */
+  #spendMetadata(length) {
+    this.metadataLength += length;
+    if (this.metadataLength > maxIdLength(this.elements.length))
+      throw new LimitError("The names of nodes and edges are too long to repeat on every part");
+  }
+
   /** @returns {number} */
   seed(random = this.random) {
     return Math.floor(random() * 2 ** 31);
@@ -509,9 +540,7 @@ export class Canvas {
     }
     const t = this.theme;
     const { element, metadataLength } = this.scope;
-    this.metadataLength += metadataLength;
-    if (this.metadataLength > maxIdLength(this.elements.length))
-      throw new LimitError("The names of nodes and edges are too long to repeat on every part");
+    this.#spendMetadata(metadataLength);
     const id = this.nextId();
     // The root scope keeps one shared sequence. Other scopes depend on the ID alone.
     const random = this.scope === this.rootScope ? this.random : seededRandom(stableHash32(id));
@@ -892,6 +921,13 @@ export class Canvas {
         e.customData = {
           ...e.customData,
           excaliplantStatusSlot: { ...slot, x: round(slot.x + dx), y: round(slot.y + dy) },
+        };
+      }
+      const place = e.customData?.excaliplantPosition;
+      if (place) {
+        e.customData = {
+          ...e.customData,
+          excaliplantPosition: { ...place, x: round(place.x + dx), y: round(place.y + dy) },
         };
       }
     }

@@ -1044,6 +1044,34 @@ test("two diagrams on one page keep their own dimming", inBrowser, async (t) => 
   assert.deepEqual(out, [0.1, 0.6]);
 });
 
+test("the work for a long path grows with its length only", inBrowser, async (t) => {
+  const ids = Array.from({ length: 200 }, (_, i) => `n${i}`);
+  const { page } = await openPage(t, {
+    data: {
+      version: 1,
+      nodes: ids.map((id) => ({ id, label: id })),
+      edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+    },
+  });
+  const out = await page.evaluate((nodes) => {
+    // How many elements are looked at in lists of children.
+    const own = HTMLCollection.prototype[Symbol.iterator];
+    let seen = 0;
+    HTMLCollection.prototype[Symbol.iterator] = function* () {
+      for (const el of { [Symbol.iterator]: () => own.call(this) }) {
+        seen++;
+        yield el;
+      }
+    };
+    window.kit.highlightPath(window.diagram.svg, { nodes });
+    HTMLCollection.prototype[Symbol.iterator] = own;
+    const drawn = window.diagram.svg.querySelectorAll("[data-excaliplant-path-edge]").length;
+    return { seen, drawn, all: window.diagram.svg.querySelectorAll("*").length };
+  }, ids);
+  assert.ok(out.drawn >= 199, JSON.stringify(out));
+  assert.ok(out.seen <= 3 * out.all, JSON.stringify(out));
+});
+
 test("a diagram in a shadow root works", inBrowser, async (t) => {
   const { page } = await openPage(t);
   const out = await page.evaluate(

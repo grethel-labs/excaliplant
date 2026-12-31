@@ -105,7 +105,8 @@ const stop = enableConnect(diagram.svg);
 diagram.svg.addEventListener("excaliplant:connect", stop, { once: true });
 ```
 
-To switch between this and another mode that uses clicks or drags, call the
+To switch between this and another mode that uses clicks or drags, such as
+[moving elements](drag.md), call the
 cleanup of one before you enable the other:
 
 ```js

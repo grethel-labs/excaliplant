@@ -12,6 +12,8 @@ const bindings = new WeakMap();
  * binding keeps now. A property of the SVG, so that this file stays on its own.
  */
 const HAND_OVER = Symbol.for("excaliplant.hand-over");
+/** On a pointer press that a feature has claimed but that can still be a click. */
+const MAY_CLICK = Symbol.for("excaliplant.may-click");
 
 /** A status symbol or badge says nothing about the name of its node or what to focus. @param {Element} element */
 const isMark = (element) => element.hasAttribute("data-excaliplant-mark");
@@ -350,7 +352,8 @@ export function bindHooks(svg) {
 
   /** @param {PointerEvent} event */
   function pointerdown(event) {
-    if (event.button !== 0 || event.defaultPrevented) return;
+    if (event.button !== 0) return;
+    if (event.defaultPrevented && !(/** @type {any} */ (event)[MAY_CLICK])) return;
     const part = findPart(event.target);
     if (part) press(event.pointerId, part);
   }

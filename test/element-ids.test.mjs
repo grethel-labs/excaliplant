@@ -15,6 +15,9 @@ const elementOf = (el) => el.customData?.excaliplantElement;
 const scene = async (source, options) =>
   (await render(source, { strict: true, ...options })).excalidraw.elements;
 
+/** The metadata without the coordinates, which follow the layout as `x` and `y` do. */
+const unplaced = ({ excaliplantPosition: _, ...metadata }) => metadata;
+
 /** What must survive a change elsewhere, by scene ID. */
 const identities = (elements) =>
   new Map(
@@ -22,7 +25,7 @@ const identities = (elements) =>
       .filter(elementOf)
       .map(({ id, type, text, seed, versionNonce, groupIds, customData }) => [
         id,
-        { type, text, seed, versionNonce, groupIds, customData },
+        { type, text, seed, versionNonce, groupIds, customData: unplaced(customData) },
       ]),
   );
 
@@ -162,9 +165,12 @@ test("changing a label keeps the IDs of nodes, groups and edges", async () => {
     ),
   );
   const shape = (elements) =>
-    elements
-      .filter(elementOf)
-      .map(({ id, type, seed, customData }) => ({ id, type, seed, customData }));
+    elements.filter(elementOf).map(({ id, type, seed, customData }) => ({
+      id,
+      type,
+      seed,
+      customData: unplaced(customData),
+    }));
   assert.deepEqual(shape(relabelled), shape(base));
   assert.ok(relabelled.some((el) => el.text === "tries again"));
 
@@ -411,7 +417,7 @@ test("interactive SVG names the logical element and the default SVG stays plain"
   for (const el of bare.elements) delete el.customData?.excaliplantElement;
   const { excalidrawToSvg } = await import("../src/render/svg.mjs");
   assert.equal(
-    svg.replace(/ data-excaliplant-(?:kind|key|from|to)="[^"]*"/g, ""),
+    svg.replace(/ data-excaliplant-(?:kind|key|from|to|position|parent)="[^"]*"/g, ""),
     excalidrawToSvg(bare, { interactive: true, embedFont: false }),
   );
 });

@@ -60,6 +60,10 @@
       "types": "./types/browser/groups.d.mts",
       "default": "./src/browser/groups.mjs"
     },
+    "./drag": {
+      "types": "./types/browser/drag.d.mts",
+      "default": "./src/browser/drag.mjs"
+    },
     "./preprocess": "./src/core/preprocess/preprocessor.mjs",
     "./registry": "./src/core/registry.mjs",
     "./markdown": "./src/markdown/index.mjs",

@@ -199,11 +199,15 @@ function readNodes(root, model, out) {
     const now = groupsNow(n);
     if (before.length !== now.length || before.some((g, i) => g !== now[i])) continue;
     const isGroup = table === "groups";
+    // It was a node before, such as a collapsed group without an arrangement.
+    const node = tables.expanded.get(id) ?? (!isGroup && n.container ? { x, y } : null);
     out.nodes.set(n, {
       x,
       y,
       width,
       height,
+      ...(node && { node }),
+      ...((node || tables.fresh.has(id)) && { fresh: true }),
       ...(isGroup && Number.isInteger(title) && title >= 0 && title < 3 ? { title } : {}),
       ...(isGroup
         ? {

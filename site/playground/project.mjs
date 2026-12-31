@@ -153,6 +153,18 @@ export function combineProject(documents, options, background) {
             },
           };
         }
+        const position = element.customData?.excaliplantPosition;
+        if (position) {
+          placed.customData = {
+            ...placed.customData,
+            excaliplantPosition: {
+              ...position,
+              x: position.x + x + pad - bound.x,
+              y: position.y + y + pad - bound.y,
+              ...(position.parent !== undefined && { parent: `${index + 1}/${position.parent}` }),
+            },
+          };
+        }
         const hook = element.customData?.excaliplantHook;
         if (hook) {
           const { name, parent, ...metadata } = hook;
