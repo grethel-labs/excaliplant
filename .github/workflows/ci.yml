@@ -113,6 +113,11 @@ jobs:
         run: command -v google-chrome >/dev/null || npx playwright-core install --with-deps chromium
       - name: Open the built site in a browser
         run: npm run site:smoke -- --shots "$RUNNER_TEMP/site-shots"
+      # These tests skip without the variable. With it, a missing browser fails.
+      - name: Run the browser tests
+        env:
+          EXCALIPLANT_HOOKS_BROWSER_TEST: "1"
+        run: node --test $(grep -l EXCALIPLANT_HOOKS_BROWSER_TEST test/*.test.mjs)
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
