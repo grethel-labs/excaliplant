@@ -5,7 +5,7 @@
  */
 
 import { ADVANCES, UNITS_PER_EM, FALLBACK_ADVANCE } from "./font_metrics.mjs";
-import { parseCreole } from "../syntax/creole.mjs";
+import { parseCreole, literalCreole } from "../syntax/creole.mjs";
 
 /** Excalidraw's line-height multiplier for Excalifont. */
 export const LINE_HEIGHT = 1.25;
@@ -107,14 +107,15 @@ export function wrapPlain(text, fontSize, maxWidth) {
 /**
  * Lay out a label with creole markup.
  * @param {string} text Label text (already unescaped).
- * @param {{ fontSize: number, align?: "left" | "center" | "right", maxWidth?: number, bold?: boolean }} options
+ * @param {{ fontSize: number, align?: "left" | "center" | "right", maxWidth?: number, bold?: boolean, literal?: boolean }} options `literal` shows the text as written, without creole markup.
  * @returns {RichLayout}
  */
 export function layoutText(text, options) {
   const fontSize = options.fontSize;
   const align = options.align ?? "center";
-  const source = options.maxWidth ? wrapMarkup(text, fontSize, options.maxWidth) : text;
-  const rich = parseCreole(source);
+  const wrap = options.literal ? wrapPlain : wrapMarkup;
+  const source = options.maxWidth ? wrap(text, fontSize, options.maxWidth) : text;
+  const rich = options.literal ? literalCreole(source) : parseCreole(source);
   const lh = fontSize * LINE_HEIGHT;
   /** @type {RichItem[]} */
   const items = [];

@@ -193,6 +193,23 @@ export class GraphModel {
   }
 
   /**
+   * Add a node that is known by its ID alone. Unlike {@link GraphModel#add}
+   * it never consults aliases (display labels) and never returns an existing
+   * node, so structured input cannot mix up a label with another node's ID.
+   * @param {string} id
+   * @param {Record<string, any>} [init]
+   * @returns {GraphNode}
+   * @throws {Error} When the ID is already taken.
+   */
+  addNode(id, init = {}) {
+    if (this.nodes.has(id)) throw new Error(`Node "${id}" already exists`);
+    const node = new GraphNode(id, init);
+    this.nodes.set(id, node);
+    if (init.parent) init.parent.children.push(node);
+    return node;
+  }
+
+  /**
    * Move a node under a new parent.
    * @param {GraphNode} node
    * @param {GraphNode | null} parent

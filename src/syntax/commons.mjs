@@ -20,6 +20,7 @@ import { label } from "./text.mjs";
  * @property {Set<string>} hide Lower-cased `hide …` arguments.
  * @property {Set<string>} show Lower-cased `show …` arguments.
  * @property {Map<string, string>} settings Misc `set`/`skin`/`scale` values.
+ * @property {boolean} [literal] Show the title as written, without creole markup. Set by structured input.
  */
 
 /** @returns {DiagramMeta} */

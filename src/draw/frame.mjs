@@ -54,7 +54,7 @@ export function decorate(canvas, meta) {
 
   if (meta.title) {
     const s = roleStyle(theme, "title");
-    const laid = layoutText(meta.title, { fontSize: s.fontSize });
+    const laid = layoutText(meta.title, { fontSize: s.fontSize, literal: meta.literal });
     const y = b.y - laid.height - GAP;
     canvas.withPart("title", () =>
       canvas.richText(laid, b.x + (b.w - laid.width) / 2, y, { color: s.text }),
