@@ -324,6 +324,22 @@ const clear = highlightPath(diagram.svg, {
 
 See [Highlight a path](docs/path.md).
 
+### Connect two objects
+
+`enableConnect()` lets people connect two nodes or groups: by dragging from one to the other, or by choosing the first and then the second, with mouse, touch or keyboard. The host gets the pair, adds the edge to its data and renders again.
+
+```js
+import { enableConnect } from "@grethel-labs/excaliplant/connect";
+
+const stop = enableConnect(diagram.svg, { canConnect: (from, to) => from !== "internet" });
+diagram.svg.addEventListener("excaliplant:connect", ({ detail }) =>
+  addLink(detail.from, detail.to),
+);
+// Call stop() to leave the mode.
+```
+
+See [Connect two objects](docs/connect.md).
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element
