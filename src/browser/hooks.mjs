@@ -10,7 +10,7 @@ const bindings = new WeakMap();
 
 /** @typedef {"base" | "hover" | "click"} State */
 /** @typedef {{ id: string | undefined, classes: string[], type: "hover" | "click", active: boolean, elementId: string, sourceElementId?: string, clickMode?: "button" }} HookEventDetail */
-/** @typedef {{ id: string | undefined, classes: string[], hovered: boolean, selected: boolean, pressed: number, button: boolean, state: State, parts: Part[], representative: Part | null, parent: string | null, clickFromChildren: boolean }} Hook */
+/** @typedef {{ id: string | undefined, classes: string[], hovered: Element | null, selected: boolean, pressed: number, button: boolean, state: State, parts: Part[], representative: Part | null, parent: string | null, clickFromChildren: boolean }} Hook */
 /** @typedef {{ hook: Hook, element: Element, id: string, variants: Map<string, Element>, link: Element | null }} Part */
 
 /** @param {SVGSVGElement} svg */
@@ -61,6 +61,10 @@ export function onHook(svg, selector, listener) {
  * A click forwarded to an enclosing hook includes the original primitive's
  * ID as `sourceElementId`.
  *
+ * The binding follows an `excaliplant:update` event on the SVG. Selection,
+ * hover and focus stay with hooks that still exist: a hook with an ID is
+ * recognized by the ID, others by their primitives.
+ *
  * @param {SVGSVGElement} svg
  * @returns {() => void} Remove the listeners and restore the default visuals.
  * @public
@@ -71,103 +75,157 @@ export function bindHooks(svg) {
   if (existing) return existing;
 
   /** @type {Map<string, Hook>} */
-  const hooks = new Map();
+  let hooks = new Map();
   /** @type {Map<Element, Part>} */
-  const parts = new Map();
+  let parts = new Map();
   /** @type {Map<EventTarget, Part>} */
-  const controls = new Map();
+  let controls = new Map();
   /** @type {Map<number | string, Hook[]>} */
   const presses = new Map();
-  /** @type {(() => void)[]} */
-  const restore = [];
+  /** Attributes set on controls, with the value to restore. @type {Map<Element, Map<string, { value: string, original: string | null }>>} */
+  const attributes = new Map();
+  let hasButtons = false;
 
-  for (const element of svg.querySelectorAll(PART)) {
-    if (element.closest("svg") !== svg) continue;
-    const name = element.getAttribute("data-excaliplant-hook");
-    const id = element.getAttribute("data-excaliplant-element-id");
-    const variants = new Map(
-      Array.from(element.querySelectorAll(VARIANT), (variant) => [
-        variant.getAttribute("data-excaliplant-variant"),
-        variant,
-      ]),
-    );
-    if (!name || !id || !variants.has("base")) continue;
-    let hook = hooks.get(name);
-    if (!hook) {
-      const hookId = element.getAttribute("data-excaliplant-hook-id") ?? undefined;
-      const classes = element.getAttribute("data-excaliplant-hook-classes")?.split(" ") ?? [];
+  /** Read the hooks from the SVG and keep the state of those known before. */
+  function collect() {
+    /** @type {Map<string, { element: Element, id: string, variants: Map<string, Element> }[]>} */
+    const found = new Map();
+    for (const element of svg.querySelectorAll(PART)) {
+      if (element.closest("svg") !== svg) continue;
+      const name = element.getAttribute("data-excaliplant-hook");
+      const id = element.getAttribute("data-excaliplant-element-id");
+      const variants = new Map(
+        Array.from(element.querySelectorAll(VARIANT), (variant) => [
+          variant.getAttribute("data-excaliplant-variant"),
+          variant,
+        ]),
+      );
+      if (!name || !id || !variants.has("base")) continue;
+      if (!found.has(name)) found.set(name, []);
+      found.get(name).push({ element, id, variants });
+    }
+
+    const previousParts = parts;
+    /** Hooks whose state is still to be taken over. @type {Set<Hook>} */
+    const known = new Set(hooks.values());
+    const knownById = new Map([...known].filter(({ id }) => id).map((hook) => [hook.id, hook]));
+    hooks = new Map();
+    parts = new Map();
+    controls = new Map();
+    for (const [name, primitives] of found) {
+      const [{ element }] = primitives;
+      const id = element.getAttribute("data-excaliplant-hook-id") ?? undefined;
       const parent = element.getAttribute("data-excaliplant-hook-parent");
-      hook = {
-        id: hookId,
-        classes,
-        hovered: false,
+      const button = element.getAttribute("data-excaliplant-click-mode") === "button";
+      const candidates = id
+        ? [knownById.get(id)]
+        : primitives
+            .map((primitive) => previousParts.get(primitive.element)?.hook)
+            .filter((candidate) => !candidate?.id);
+      const hook = candidates.find((candidate) => known.has(candidate)) ?? {
+        id,
+        classes: [],
+        hovered: null,
         selected: false,
         pressed: 0,
-        button: element.getAttribute("data-excaliplant-click-mode") === "button",
+        button,
         state: "base",
         parts: [],
         representative: null,
-        parent: parent && HOOK_NAME.test(parent) && parent === parent.trim() ? parent : null,
-        clickFromChildren: element.getAttribute("data-excaliplant-click-from-children") === "true",
+        parent: null,
+        clickFromChildren: false,
       };
+      known.delete(hook);
+      hook.classes = element.getAttribute("data-excaliplant-hook-classes")?.split(" ") ?? [];
+      hook.selected &&= !button;
+      hook.button = button;
+      hook.parent = parent && HOOK_NAME.test(parent) && parent === parent.trim() ? parent : null;
+      hook.clickFromChildren =
+        element.getAttribute("data-excaliplant-click-from-children") === "true";
+      hook.parts = primitives.map((primitive) => ({
+        hook,
+        ...primitive,
+        link: primitive.element.querySelector(":scope > a[href]"),
+      }));
+      for (const part of hook.parts) parts.set(part.element, part);
       hooks.set(name, hook);
     }
-    const link = element.querySelector(":scope > a[href]");
-    const part = { hook, element, id, variants, link };
-    parts.set(element, part);
-    hook.parts.push(part);
+
+    hasButtons = [...hooks.values()].some((hook) => hook.button);
+    /** @type {Map<Element, Map<string, string>>} */
+    const wanted = new Map();
+    for (const hook of hooks.values()) {
+      const candidates = hook.parts.some((part) => part.link)
+        ? hook.parts.filter((part) => part.link)
+        : hook.parts;
+      // Focus is on the previous control, so keep it when it is still suitable.
+      const part =
+        candidates.find(({ element }) => element === hook.representative?.element) ?? candidates[0];
+      const control = part.link ?? part.element;
+      hook.representative = part;
+      controls.set(control, part);
+      let label = "";
+      for (const sibling of hook.parts) {
+        label = sibling.variants.get("base").textContent.trim();
+        if (label) break;
+      }
+      const values = new Map([
+        ["tabindex", "0"],
+        ["aria-label", label || hook.id || hook.classes.join(" ")],
+      ]);
+      if (!part.link) {
+        values.set("role", "button");
+        if (!hook.button) values.set("aria-pressed", String(hook.selected));
+      }
+      wanted.set(control, values);
+      for (const sibling of hook.parts) {
+        if (sibling.link && sibling !== part)
+          wanted.set(sibling.link, new Map([["tabindex", "-1"]]));
+      }
+    }
+    setAttributes(wanted);
   }
 
-  const hasButtons = [...hooks.values()].some((hook) => hook.button);
-
-  /** @param {Element} el @param {string} key @param {string} value */
-  function setControlAttribute(el, key, value) {
-    const previous = el.getAttribute(key);
-    el.setAttribute(key, value);
-    restore.push(() => {
-      if (previous === null) el.removeAttribute(key);
-      else el.setAttribute(key, previous);
-    });
-  }
-
-  for (const hook of hooks.values()) {
-    const part = hook.parts.find((p) => p.link) ?? hook.parts[0];
-    const control = part.link ?? part.element;
-    hook.representative = part;
-    controls.set(control, part);
-    setControlAttribute(control, "tabindex", "0");
-    let label = "";
-    for (const sibling of hook.parts) {
-      label = sibling.variants.get("base").textContent.trim();
-      if (label) break;
+  /** Set these attributes on controls and restore all others. @param {Map<Element, Map<string, string>>} wanted */
+  function setAttributes(wanted) {
+    for (const [el, current] of attributes) {
+      for (const [key, { original }] of current) {
+        if (wanted.get(el)?.has(key)) continue;
+        current.delete(key);
+        if (original === null) el.removeAttribute(key);
+        else el.setAttribute(key, original);
+      }
+      if (!current.size) attributes.delete(el);
     }
-    setControlAttribute(control, "aria-label", label || hook.id || hook.classes.join(" "));
-    if (!part.link) {
-      setControlAttribute(control, "role", "button");
-      if (!hook.button) setControlAttribute(control, "aria-pressed", "false");
-    }
-    for (const sibling of hook.parts) {
-      if (sibling.link && sibling !== part) setControlAttribute(sibling.link, "tabindex", "-1");
+    for (const [el, values] of wanted) {
+      if (!attributes.has(el)) attributes.set(el, new Map());
+      const current = attributes.get(el);
+      for (const [key, value] of values) {
+        const { value: last, original } = current.get(key) ?? { original: el.getAttribute(key) };
+        if (last === value) continue;
+        current.set(key, { value, original });
+        el.setAttribute(key, value);
+      }
     }
   }
 
   /** @param {Hook} hook @param {State} state */
   function show(hook, state) {
-    if (state === hook.state) return;
-    for (const { variants } of hook.parts) {
-      const base = variants.get("base");
-      const current = variants.get(hook.state) ?? base;
-      const next = variants.get(state) ?? base;
-      if (current === next) continue;
-      current.setAttribute("display", "none");
-      next.removeAttribute("display");
-    }
     hook.state = state;
+    for (const { variants } of hook.parts) {
+      const visible = variants.get(state) ?? variants.get("base");
+      for (const variant of variants.values()) {
+        if (variant.hasAttribute("display") !== (variant === visible)) continue;
+        if (variant === visible) variant.removeAttribute("display");
+        else variant.setAttribute("display", "none");
+      }
+    }
   }
 
   /** @param {Hook} hook */
   function updateAppearance(hook) {
-    show(hook, hook.selected || hook.pressed ? "click" : hook.hovered ? "hover" : "base");
+    const state = hook.selected || hook.pressed ? "click" : hook.hovered ? "hover" : "base";
+    if (state !== hook.state) show(hook, state);
   }
 
   /**
@@ -179,8 +237,11 @@ export function bindHooks(svg) {
   function publish({ hook, element, id }, type, active, sourceElementId) {
     updateAppearance(hook);
     const control = hook.representative.link ?? hook.representative.element;
-    if (type === "click" && !hook.button && control.getAttribute("role") === "button")
-      control.setAttribute("aria-pressed", String(active));
+    const pressed = attributes.get(control)?.get("aria-pressed");
+    if (type === "click" && pressed) {
+      pressed.value = String(active);
+      control.setAttribute("aria-pressed", pressed.value);
+    }
     element.dispatchEvent(
       new view.CustomEvent("excaliplant:hook", {
         bubbles: true,
@@ -207,10 +268,12 @@ export function bindHooks(svg) {
   function hover(event) {
     if (event.pointerType === "touch") return;
     const part = findPart(event.target);
-    if (!part || findPart(event.relatedTarget)?.hook === part.hook) return;
+    if (!part) return;
+    const { hook } = part;
     const active = event.type === "pointerover";
-    if (part.hook.hovered === active) return;
-    part.hook.hovered = active;
+    if (active && hook.hovered) hook.hovered = part.element;
+    if (findPart(event.relatedTarget)?.hook === hook || Boolean(hook.hovered) === active) return;
+    hook.hovered = active ? part.element : null;
     publish(part, "hover", active);
   }
 
@@ -324,18 +387,45 @@ export function bindHooks(svg) {
     else activate(part);
   }
 
+  let listeningForButtons = false;
+  /** Presses matter only while there are buttons. */
+  function listenForButtons() {
+    if (listeningForButtons === hasButtons) return;
+    listeningForButtons = hasButtons;
+    const method = hasButtons ? "addEventListener" : "removeEventListener";
+    svg[method]("pointerdown", pointerdown);
+    svg[method]("focusout", focusout);
+    view[method]("pointerup", releasePointer, true);
+    view[method]("pointercancel", releasePointer, true);
+    view[method]("blur", releaseAll);
+    if (!hasButtons) releaseAll();
+  }
+
+  function update() {
+    collect();
+    listenForButtons();
+    for (const hook of hooks.values()) {
+      updateAppearance(hook);
+      // New primitives of a hook start with their base variant.
+      show(hook, hook.state);
+    }
+    for (const hook of [...hooks.values()]) {
+      // No pointerout comes from a primitive that is gone. If the pointer is on
+      // another one of the same hook now, a pointerover follows.
+      if (!hook.hovered || svg.contains(hook.hovered)) continue;
+      hook.hovered = null;
+      publish(hook.representative, "hover", false);
+    }
+  }
+
+  collect();
+  listenForButtons();
   svg.addEventListener("pointerover", hover);
   svg.addEventListener("pointerout", hover);
   svg.addEventListener("click", click);
   svg.addEventListener("keydown", keydown);
   svg.addEventListener("keyup", keyup);
-  if (hasButtons) {
-    svg.addEventListener("pointerdown", pointerdown);
-    svg.addEventListener("focusout", focusout);
-    view.addEventListener("pointerup", releasePointer, true);
-    view.addEventListener("pointercancel", releasePointer, true);
-    view.addEventListener("blur", releaseAll);
-  }
+  svg.addEventListener("excaliplant:update", update);
 
   function cleanup() {
     if (bindings.get(svg) !== cleanup) return;
@@ -345,16 +435,12 @@ export function bindHooks(svg) {
     svg.removeEventListener("click", click);
     svg.removeEventListener("keydown", keydown);
     svg.removeEventListener("keyup", keyup);
-    if (hasButtons) {
-      svg.removeEventListener("pointerdown", pointerdown);
-      svg.removeEventListener("focusout", focusout);
-      view.removeEventListener("pointerup", releasePointer, true);
-      view.removeEventListener("pointercancel", releasePointer, true);
-      view.removeEventListener("blur", releaseAll);
-      presses.clear();
-    }
+    svg.removeEventListener("excaliplant:update", update);
+    presses.clear();
+    hasButtons = false;
+    listenForButtons();
     for (const hook of hooks.values()) show(hook, "base");
-    for (const reset of restore) reset();
+    setAttributes(new Map());
   }
 
   bindings.set(svg, cleanup);
