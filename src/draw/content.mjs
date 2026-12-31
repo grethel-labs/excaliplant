@@ -95,7 +95,11 @@ export function readContent(value) {
   return isOwn || nodes.length || edges.length ? { own: isOwn, nodes, edges } : null;
 }
 
-/** The content that an element of an interactive SVG names. @param {Element} el @returns {Content | null} */
+/**
+ * The content that an element of an interactive SVG names.
+ * @param {{ getAttribute(name: string): string | null }} el
+ * @returns {Content | null}
+ */
 export function contentOf(el) {
   const text = el.getAttribute("data-excaliplant-content");
   if (text === null) return null;
