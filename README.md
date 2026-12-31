@@ -238,7 +238,7 @@ reference backdrop. Text pairs require 4.5:1 and graphic pairs require 3:1.
 | `DiagramRegistry`, `defineDiagram`        | Register your own diagram modules                                 |
 | `THEMES`, `THEME_NAMES`, `DEFAULT_LIMITS` | Built-in themes and resource limits                               |
 
-`RenderResult` has `kind`, `name`, `excalidraw`, `diagnostics`, `pages`, `model`, `toJSON()`, `toSvg({ padding, background, embedFont, fontUrl, interactive })` and `toPng({ width, scale, background })`.
+`RenderResult` has `kind`, `name`, `excalidraw`, `diagnostics`, `pages`, `model`, `layout`, `toJSON()`, `toSvg({ padding, background, embedFont, fontUrl, interactive })` and `toPng({ width, scale, background })`.
 
 ### Bundling for the browser
 
@@ -299,6 +299,38 @@ Graph-based diagrams can reflow toward the target while keeping their layout
 direction and the size of shapes and text. The fit depends on the graph's
 structure. Specialized layouts such as sequence diagrams follow their usual
 geometry. Export dimensions include titles and margins.
+
+### Stable layout
+
+Adding one element to a graph diagram normally rearranges it, because the layout
+is computed from scratch. Pass the `layout` of the last result as
+`previousLayout`, and the elements that already exist stay where they are.
+
+```js
+let result = await render(source);
+// …the source gets another node…
+result = await render(changedSource, { previousLayout: result.layout });
+```
+
+New nodes go into free space next to what they are connected to and inside
+their group, and several new nodes that belong together are arranged as one
+block. Groups grow around their content. A neighbour only moves when it would
+overlap or touch otherwise. Existing connections keep their route unless one of their
+ends moved or something is in their way. Removing elements moves nothing.
+
+- `layout` is plain JSON. Store it with the diagram and pass it back later, also
+  in another process. It belongs to one diagram (and page), and it is `null` for
+  diagrams without a graph layout, such as sequence diagrams. They ignore the
+  option with a diagnostic.
+- Elements are found by their alias (or the ID in [graph data](docs/graph-data.md)).
+  A renamed alias is a new element. A new label only changes the size.
+- A layout that is invalid or belongs to another diagram or direction is not
+  used. The diagram then gets a new layout, and `diagnostics` says why.
+- The scene keeps its place too, so an element that is added to the left of all
+  others has negative coordinates in `excalidraw`. SVG and PNG always show the
+  whole drawing.
+- After many additions a new layout is often tidier, with fewer crossings.
+  Render without `previousLayout` when people ask for it.
 
 ### Interactive element hooks
 
@@ -450,6 +482,7 @@ or see the [element tooltip specification](docs/tooltips.md).
 | `edgeRoughness`  | theme default    | Connector roughness from `0` (clean) to `2` (very sketchy)                |
 | `seed`           | `"excaliplant"`  | Seed for ids and stroke wobble                                            |
 | `aspectRatio`    | —                | Target width-to-height ratio for graph layouts                            |
+| `previousLayout` | —                | `layout` of an earlier result. Existing elements keep their position      |
 | `block`          | `0`              | Block index or `@startuml name`                                           |
 | `page`           | `0`              | Page of a `newpage` document                                              |
 | `strict`         | `false`          | Throw on unrecognised lines instead of warning                            |
