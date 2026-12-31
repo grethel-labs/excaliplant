@@ -11,6 +11,12 @@ import { GraphDataError, LimitError } from "../../core/errors.mjs";
 import { NATIVE_HEADS } from "../../draw/canvas.mjs";
 import { GraphModel } from "../../model/graph.mjs";
 import { parseStrictColor } from "../../syntax/color.mjs";
+import {
+  MAX_BADGES,
+  MAX_BADGE_LENGTH,
+  MAX_STATUS_TEXT,
+  STATUS_STATES,
+} from "../../draw/status.mjs";
 import { drawGraph } from "./draw.mjs";
 import { layoutGraph } from "./layout.mjs";
 import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
@@ -63,6 +69,15 @@ import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
  * @property {GraphDataColors | null} [colors]
  * @property {GraphDataLine | null} [line] Outline style. Defaults to `solid`.
  * @property {number | null} [lineWidth] Outline width above 0 and at most 20.
+ * @property {GraphDataStatus | null} [status] A status symbol at the top right corner.
+ * @property {readonly string[] | null} [badges] Up to 4 short texts next to the status symbol, each up to 24 characters.
+ */
+
+/**
+ * The status of a node or group. Every optional field can be `null`, which means "not given".
+ * @typedef {object} GraphDataStatus
+ * @property {"ok" | "warning" | "error" | "busy" | "off" | "unknown"} state
+ * @property {string | null} [text] Text alternative of the symbol, one line of up to 200 characters. Shown as a tooltip and read by screen readers.
  */
 
 /**
@@ -139,6 +154,9 @@ SHAPES.delete("rect");
 SHAPES.delete("portin");
 SHAPES.delete("portout");
 
+/** The names of the statuses, for the JSON Schema test and for hosts. */
+export const GRAPH_DATA_STATUSES = STATUS_STATES;
+
 /** The names the format defines, for the JSON Schema test and for hosts. */
 export const GRAPH_DATA_SHAPES = Object.freeze([...SHAPES.keys()]);
 /** Arrowhead names accepted by `startHead` and `endHead`. */
@@ -159,6 +177,8 @@ const NODE_FIELDS = new Set([
   "colors",
   "line",
   "lineWidth",
+  "status",
+  "badges",
 ]);
 const EDGE_FIELDS = new Set([
   "id",
@@ -177,6 +197,7 @@ const EDGE_FIELDS = new Set([
 ]);
 const COLOR_FIELDS = new Set(["fill", "stroke", "text"]);
 const EDGE_COLOR_FIELDS = new Set(["stroke"]);
+const STATUS_FIELDS = new Set(["state", "text"]);
 const ROOT_FIELDS = new Set(["$schema", "version", "title", "direction", "nodes", "edges"]);
 
 /** Field names by object, as documented in `docs/graph-data.schema.json`. */
@@ -185,6 +206,7 @@ export const GRAPH_DATA_FIELDS = Object.freeze({
   node: Object.freeze([...NODE_FIELDS]),
   edge: Object.freeze([...EDGE_FIELDS]),
   nodeColors: Object.freeze([...COLOR_FIELDS]),
+  status: Object.freeze([...STATUS_FIELDS]),
   edgeColors: Object.freeze([...EDGE_COLOR_FIELDS]),
 });
 
@@ -213,10 +235,10 @@ const edgeAlias = (id) => `\u0000edge:${id}`;
  */
 
 /**
- * Validate graph data and build its model, hooks and tooltips.
+ * Validate graph data and build its model, hooks, tooltips, statuses and badges.
  * @param {unknown} data
  * @param {import("../../core/registry.mjs").ModuleContext} ctx
- * @returns {{ model: GraphModel, hooks: import("../../syntax/hooks.mjs").Hook[], tooltips: import("../../syntax/hooks.mjs").Tooltip[] }}
+ * @returns {{ model: GraphModel, hooks: import("../../syntax/hooks.mjs").Hook[], tooltips: import("../../syntax/hooks.mjs").Tooltip[], statuses: import("../../syntax/hooks.mjs").Status[], badges: import("../../syntax/hooks.mjs").Badge[] }}
  * @throws {GraphDataError} For data that does not follow the format.
  * @throws {LimitError} For data above the configured limits.
  */
@@ -244,6 +266,10 @@ export function buildGraphModel(data, ctx) {
   const hooks = [];
   /** @type {import("../../syntax/hooks.mjs").Tooltip[]} */
   const tooltips = [];
+  /** @type {import("../../syntax/hooks.mjs").Status[]} */
+  const statuses = [];
+  /** @type {import("../../syntax/hooks.mjs").Badge[]} */
+  const badges = [];
   /** @type {Map<string, string>} Hook ID → path where it was first used. */
   const hookIds = new Map();
   /** @param {string} path @param {{ target: string, classes: string[], hook: string | undefined }} spec */
@@ -307,6 +333,9 @@ export function buildGraphModel(data, ctx) {
     addHook(path, { target: id, classes: hookClasses(item, path), hook: hookId(item, path) });
     const tip = optionalText(check, item, path, "tooltip");
     if (tip?.trim()) tooltips.push({ selector: "alias", target: id, text: tip, line: 0 });
+    const status = statusOf(check, item, path);
+    if (status) statuses.push({ target: id, ...status, line: 0 });
+    for (const text of badgesOf(check, item, path)) badges.push({ target: id, text, line: 0 });
   }
 
   // Parents: unknown IDs first, then cycles, both in time linear in the nodes.
@@ -363,7 +392,62 @@ export function buildGraphModel(data, ctx) {
     if (hook !== undefined || classes.length) edge.data.hookAlias = edgeAlias(edge.id);
     addHook(path, { target: edgeAlias(edge.id), classes, hook });
   }
-  return { model, hooks, tooltips };
+  return { model, hooks, tooltips, statuses, badges };
+}
+
+/**
+ * One line of text without control characters, for the texts next to a symbol.
+ * @param {Check} check
+ * @param {unknown} value
+ * @param {string} at
+ * @param {number} max
+ * @returns {string}
+ */
+function shortText(check, value, at, max) {
+  if (typeof value !== "string") fail(at, "must be a string");
+  if (value.length > max) tooLong(at, max);
+  if (!value.trim()) fail(at, "must not be empty");
+  if (ID_CONTROL.test(value)) fail(at, "must be one line without control characters");
+  spend(check, value.length, at);
+  return value;
+}
+
+/**
+ * The status of a node, or undefined.
+ * @param {Check} check
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @returns {{ state: import("../../draw/status.mjs").StatusState, text?: string } | undefined}
+ */
+function statusOf(check, item, path) {
+  const raw = own(item, "status");
+  if (raw === undefined) return undefined;
+  const at = `${path}.status`;
+  const value = object(raw, at);
+  unknownFields(check, value, at, STATUS_FIELDS);
+  if (own(value, "state") === undefined) fail(`${at}.state`, "is required");
+  const state = /** @type {import("../../draw/status.mjs").StatusState} */ (
+    choice(value, at, "state", new Set(STATUS_STATES))
+  );
+  const text = own(value, "text");
+  return text === undefined
+    ? { state }
+    : { state, text: shortText(check, text, `${at}.text`, MAX_STATUS_TEXT) };
+}
+
+/**
+ * The badges of a node.
+ * @param {Check} check
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @returns {string[]}
+ */
+function badgesOf(check, item, path) {
+  const raw = own(item, "badges");
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) fail(`${path}.badges`, "must be an array");
+  if (raw.length > MAX_BADGES) tooMany(`${path}.badges`, MAX_BADGES);
+  return raw.map((value, j) => shortText(check, value, `${path}.badges[${j}]`, MAX_BADGE_LENGTH));
 }
 
 /**

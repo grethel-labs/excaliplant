@@ -59,6 +59,69 @@
     "roles.hook-click.text": {
       "ref": "colors.ink"
     },
+    "roles.status-ok.fill": {
+      "ref": "palette.green.stroke"
+    },
+    "roles.status-ok.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-ok.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-warning.fill": {
+      "ref": "palette.yellow.stroke"
+    },
+    "roles.status-warning.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-warning.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-error.fill": {
+      "ref": "palette.red.stroke"
+    },
+    "roles.status-error.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-error.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-busy.fill": {
+      "ref": "palette.blue.stroke"
+    },
+    "roles.status-busy.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-busy.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-off.fill": {
+      "ref": "palette.gray.stroke"
+    },
+    "roles.status-off.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-off.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-unknown.fill": {
+      "ref": "palette.violet.stroke"
+    },
+    "roles.status-unknown.stroke": {
+      "ref": "canvas.surface"
+    },
+    "roles.status-unknown.text": {
+      "ref": "canvas.surface"
+    },
+    "roles.badge.fill": {
+      "ref": "palette.gray.fill"
+    },
+    "roles.badge.stroke": {
+      "ref": "palette.gray.stroke"
+    },
+    "roles.badge.text": {
+      "ref": "colors.ink"
+    },
     "roles.class.fill": {
       "ref": "palette.blue.fill"
     },
@@ -889,6 +952,76 @@
         "foreground": "special.c4.text",
         "backgrounds": ["special.c4-component-ext.fill"],
         "kind": "text"
+      },
+      {
+        "foreground": "roles.status-ok.text",
+        "backgrounds": ["roles.status-ok.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-ok.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-warning.text",
+        "backgrounds": ["roles.status-warning.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-warning.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-error.text",
+        "backgrounds": ["roles.status-error.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-error.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-busy.text",
+        "backgrounds": ["roles.status-busy.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-busy.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-off.text",
+        "backgrounds": ["roles.status-off.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-off.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-unknown.text",
+        "backgrounds": ["roles.status-unknown.fill"],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.status-unknown.fill",
+        "backgrounds": [],
+        "kind": "graphic"
+      },
+      {
+        "foreground": "roles.badge.text",
+        "backgrounds": ["roles.badge.fill"],
+        "kind": "text"
+      },
+      {
+        "foreground": "roles.badge.stroke",
+        "backgrounds": [],
+        "kind": "graphic"
       }
     ]
   }

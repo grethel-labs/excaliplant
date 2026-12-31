@@ -102,6 +102,13 @@ export const EXAMPLES = Object.freeze([
   },
   {
     kind: "component",
+    name: "status-indicators",
+    diagram: "component",
+    source:
+      '@startuml\n@status alias:web ok "Serving requests"\n@status alias:queue warning "Backlog is 91% of the limit"\n@badge alias:queue "12k"\n@status alias:worker busy "Rebuilding the search index"\n@badge alias:worker "3 jobs"\n@status alias:db error "Primary is not reachable"\n@badge alias:db "replica"\n@status alias:cache off "Switched off for maintenance"\n@status alias:mail unknown "No report for 15 minutes"\n@status alias:region ok "All services in the region are up"\n@badge alias:region "eu"\n@badge alias:region "prod"\n@status alias:ops ok "On call: Sam"\n@badge alias:ops "2 open"\nleft to right direction\ncomponent "Web" as web\nqueue "Jobs" as queue\ncomponent "Worker" as worker\ndatabase "Orders DB" as db\ncomponent "Cache" as cache\ncloud "Mail relay" as mail\nactor "Ops" as ops\npackage "Region" as region {\n  rectangle "Backend" as backend {\n    component "Order API" as api\n  }\n}\nweb --> api : calls\napi --> queue : enqueues\nqueue --> worker : delivers\napi --> db : reads and writes\napi ..> cache : looks up\nworker --> mail : sends\nops --> web : watches\n@enduml\n',
+  },
+  {
+    kind: "component",
     name: "web-platform",
     diagram: "component",
     source:

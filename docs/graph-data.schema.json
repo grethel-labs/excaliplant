@@ -228,6 +228,25 @@
             }
           ],
           "description": "Outline width."
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/status"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A status symbol at the top right corner. It sits on the outline and does not change the layout."
+        },
+        "badges": {
+          "type": ["array", "null"],
+          "items": {
+            "$ref": "#/$defs/badge"
+          },
+          "maxItems": 4,
+          "description": "Short texts next to the status symbol, towards the left. Up to 4."
         }
       }
     },
@@ -388,6 +407,37 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 20
+    },
+    "status": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": {
+          "enum": ["ok", "warning", "error", "busy", "off", "unknown"],
+          "description": "Each status has its own symbol: check, exclamation mark, cross, circular arrow, dash, question mark."
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Text alternative of the symbol, one line. Shown as a tooltip and read by screen readers."
+        }
+      }
+    },
+    "badge": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 24,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$",
+      "description": "One line of text."
     }
   }
 }

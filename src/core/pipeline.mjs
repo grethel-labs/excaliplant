@@ -13,7 +13,13 @@ import { Canvas } from "../draw/canvas.mjs";
 import { decorate } from "../draw/frame.mjs";
 import { createTheme, mapPlantUmlTheme } from "../draw/theme.mjs";
 import { applySkin } from "../syntax/skin.mjs";
-import { extractInteractions, reportHookError, reportTooltipError } from "../syntax/hooks.mjs";
+import {
+  extractInteractions,
+  reportBadgeError,
+  reportHookError,
+  reportStatusError,
+  reportTooltipError,
+} from "../syntax/hooks.mjs";
 import { createDocument, validateDocument } from "../render/excalidraw.mjs";
 
 /**
@@ -35,6 +41,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {string} [filename] Value of `%filename()`.
  * @property {string} [kind] Force a diagram module instead of auto-detection.
  * @property {number} [aspectRatio] Positive finite width-to-height target for diagrams that can reflow.
+ * @property {boolean} [liveStatus] Keep a place for a status symbol at every node and group, so that `setStatus()` in the browser can show a status on one that had none. Needs an interactive SVG.
  * @property {boolean} [layoutCache] Set to `false` to bypass the graph layout cache (default: on). The cache never changes the output; it only skips repeated ELK runs for identical graphs.
  */
 
@@ -60,6 +67,8 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {import("./registry.mjs").ModuleContext} ctx
  * @property {import("../syntax/hooks.mjs").Hook[]} hooks
  * @property {import("../syntax/hooks.mjs").Tooltip[]} tooltips
+ * @property {import("../syntax/hooks.mjs").Status[]} statuses
+ * @property {import("../syntax/hooks.mjs").Badge[]} badges
  * @property {number} pages
  */
 
@@ -111,6 +120,8 @@ export function parseBlock(block, registry, options = {}) {
     lines: page,
     hooks,
     tooltips,
+    statuses,
+    badges,
   } = extractInteractions(
     pages[Math.min(Math.max(0, options.page ?? 0), pages.length - 1)],
     diagnostics,
@@ -132,7 +143,7 @@ export function parseBlock(block, registry, options = {}) {
 
   const model = module.parse(page, ctx);
   applySkin(ctx.theme, model.meta.skin);
-  return { module, model, ctx, hooks, tooltips, pages: pages.length };
+  return { module, model, ctx, hooks, tooltips, statuses, badges, pages: pages.length };
 }
 
 /**
@@ -140,7 +151,7 @@ export function parseBlock(block, registry, options = {}) {
  * turns its data into a model; everything after this step (layout, drawing,
  * hooks, tooltips, the document) is shared with {@link renderBlock}.
  * @param {StructuredModule} module Layout and draw stages for the model.
- * @param {(ctx: import("./registry.mjs").ModuleContext) => { model: { meta: import("../syntax/commons.mjs").DiagramMeta }, hooks?: import("../syntax/hooks.mjs").Hook[], tooltips?: import("../syntax/hooks.mjs").Tooltip[] }} build
+ * @param {(ctx: import("./registry.mjs").ModuleContext) => { model: { meta: import("../syntax/commons.mjs").DiagramMeta }, hooks?: import("../syntax/hooks.mjs").Hook[], tooltips?: import("../syntax/hooks.mjs").Tooltip[], statuses?: import("../syntax/hooks.mjs").Status[], badges?: import("../syntax/hooks.mjs").Badge[] }} build
  * @param {RenderOptions} [options]
  * @returns {ParsedBlock}
  */
@@ -155,9 +166,9 @@ export function parseStructured(module, build, options = {}) {
     start: module.kind,
     ppTheme: null,
   });
-  const { model, hooks = [], tooltips = [] } = build(ctx);
+  const { model, hooks = [], tooltips = [], statuses = [], badges = [] } = build(ctx);
   applySkin(ctx.theme, model.meta.skin);
-  return { module, model, ctx, hooks, tooltips, pages: 1 };
+  return { module, model, ctx, hooks, tooltips, statuses, badges, pages: 1 };
 }
 
 /**
@@ -214,7 +225,7 @@ export async function renderBlock(block, registry, options = {}, index = 0) {
  */
 export async function renderParsed(parsed, options = {}, index = 0) {
   const { aspectRatio } = options;
-  const { module, model, ctx, hooks, tooltips, pages } = parsed;
+  const { module, model, ctx, hooks, tooltips, statuses, badges, pages } = parsed;
   const layoutContext = aspectRatio === undefined ? ctx : { ...ctx, aspectRatio };
   const laid = await module.layout(model, layoutContext);
   // Without the kind: one more line can change what an automatic detection picks.
@@ -225,6 +236,9 @@ export async function renderParsed(parsed, options = {}, index = 0) {
     maxElements: ctx.limits.maxElements,
     hooks,
     tooltips,
+    statuses,
+    badges,
+    liveStatus: options.liveStatus === true,
   });
   module.draw(laid, canvas, layoutContext);
   decorate(canvas, model.meta);
@@ -234,6 +248,11 @@ export async function renderParsed(parsed, options = {}, index = 0) {
   if (tooltips.length) {
     canvas.applyTooltips(tooltips, (line, message) =>
       reportTooltipError(ctx.diagnostics, line, message),
+    );
+  }
+  if (statuses.length || badges.length) {
+    canvas.reportUnusedMarks((kind, line, message) =>
+      (kind === "status" ? reportStatusError : reportBadgeError)(ctx.diagnostics, line, message),
     );
   }
   const b = canvas.bounds();

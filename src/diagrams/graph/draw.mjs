@@ -9,6 +9,8 @@ import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
 import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
+import { drawMarks } from "../../draw/marks.mjs";
+import { BADGE_HEIGHT, STATUS_SIZE } from "../../draw/status.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
@@ -82,9 +84,13 @@ export function drawGraph(model, canvas) {
     const { element, token } = identities.nodes.get(node.id);
     return canvas.withElement(element, () => canvas.withHookAlias(node.id, draw, node), token);
   };
+  /** @type {Map<string, any>} First primitive of each node, where a live status keeps its place. */
+  const firsts = new Map();
   for (const node of nodes) {
+    const start = canvas.elements.length;
     const id = drawPartsOf(node, () => canvas.group(() => drawNode(node, canvas, theme, headers)));
     if (id) ids.set(node.id, id);
+    if (canvas.elements.length > start) firsts.set(node.id, canvas.elements[start]);
   }
   // Edge label backdrops take the colour of the innermost container below them.
   const containers = nodes.filter((n) => n.container).sort((a, b) => b.depth - a.depth);
@@ -115,6 +121,179 @@ export function drawGraph(model, canvas) {
   // Container titles last: placed where lines cross least, drawn above the lines.
   for (const { node, draw } of headers)
     drawPartsOf(node, () => canvas.withPart("title", () => draw(obstacles, backgroundAt)));
+  // Status and badges on top of everything. They take no part in the layout.
+  if (canvas.marks.size || canvas.liveStatus) {
+    /** @type {Map<string, { x: number, y: number, w: number, h: number }[]>} */
+    const ends = new Map();
+    for (const v of visible) {
+      const reversed = [...v.pts].reverse();
+      for (const [node, pts, head] of /** @type {const} */ ([
+        [v.from, v.pts, v.edge.startHead],
+        [v.to, reversed, v.edge.endHead],
+      ])) {
+        const list = ends.get(node.id) ?? [];
+        list.push(edgeEnd(pts, !!head));
+        ends.set(node.id, list);
+      }
+    }
+    /** @type {{ x: number, y: number, w: number, h: number }[]} */
+    const taken = [];
+    for (const node of nodes) {
+      const anchor = { ...markAnchor(node), avoid: ends.get(node.id), taken };
+      drawPartsOf(node, () => drawMarks(canvas, node.id, anchor, firsts.get(node.id)));
+    }
+  }
+}
+
+/**
+ * Where the status of a node or group sits.
+ * - Leaves: on the top line at the top right corner, a little inside. Badges go left,
+ *   and a row that is too wide continues in a row above.
+ * - Groups: on the top outline, reaching a few pixels into the group, so that the marks
+ *   keep away from the title and from the marks of nodes inside. Badges that do not fit
+ *   before the title or the left edge continue to the right of the symbol.
+ * - Icons and ellipses: on the corner of the icon or on the outline at 45 degrees, with
+ *   the badges on the right so that they do not cover the shape.
+ * @param {GraphNode} node
+ * @returns {import("../../draw/status.mjs").MarkAnchor}
+ */
+export function markAnchor(node) {
+  const anchor = { ...placeMarks(node), maxWidth: Math.max(80, node.width) };
+  return { ...anchor, alternatives: alternativesFor(node, anchor) };
+}
+
+/** How much of a line next to its end the badges keep clear of. */
+const END_LENGTH = 20;
+
+/**
+ * The box around the last stretch of an edge at a node, with its head.
+ * @param {[number, number][]} pts The edge, starting at the node.
+ * @param {boolean} head
+ */
+function edgeEnd(pts, head) {
+  const near = [pts[0]];
+  let left = END_LENGTH;
+  for (let i = 1; i < pts.length && left > 0; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const d = Math.hypot(bx - ax, by - ay);
+    if (d <= left) near.push(pts[i]);
+    else near.push([ax + ((bx - ax) * left) / d, ay + ((by - ay) * left) / d]);
+    left -= d;
+  }
+  const pad = head ? 7 : 3;
+  const xs = near.map((p) => p[0]);
+  const ys = near.map((p) => p[1]);
+  const x = Math.min(...xs) - pad;
+  const y = Math.min(...ys) - pad;
+  return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
+}
+
+/**
+ * Where the badges go when the first place covers an edge end: to the right of
+ * the symbol, outward, then along the bottom edge at the right corner.
+ * @param {GraphNode} node
+ * @param {import("../../draw/status.mjs").MarkAnchor} anchor
+ * @returns {Partial<import("../../draw/status.mjs").MarkAnchor>[]}
+ */
+function alternativesFor(node, anchor) {
+  const { x, y, width: w, height: h } = node;
+  const out = x + w + Math.max(w, 160);
+  const geo = node.data.geo;
+  /** @type {Partial<import("../../draw/status.mjs").MarkAnchor>[]} */
+  const list = [];
+  // One row, however long: a second row would stand above the shape, where edges arrive.
+  list.push({ badges: "right", limit: Infinity, spill: false });
+  if (geo?.placement === "below") {
+    // Beside the lower half of the icon, above its label.
+    const [iw, ih] = geo.icon;
+    const bx = x + (w + iw) / 2 + 2;
+    list.push({
+      x: bx,
+      y: y + ih - BADGE_HEIGHT / 2,
+      badges: "right",
+      free: true,
+      limit: out,
+      spill: false,
+    });
+    return list;
+  }
+  const round =
+    node.shape === "usecase" ||
+    node.shape === "circle" ||
+    node.shape === "cloud" ||
+    node.data.round;
+  if (round || node.shape === "diamond") {
+    const k = node.shape === "diamond" ? 0.25 : Math.SQRT1_2 / 2;
+    const bx = node.shape === "diamond" ? x + w * 0.75 : x + w / 2 + w * k;
+    const by = node.shape === "diamond" ? y + h * 0.75 : y + h / 2 + h * k;
+    list.push({ x: bx, y: by, badges: "right", free: true, limit: out, spill: false });
+  } else {
+    const lift = node.container ? -6 : 0;
+    list.push({
+      x: x + w - 3,
+      y: y + h + lift,
+      badges: "left",
+      free: true,
+      limit: x,
+      spill: false,
+    });
+  }
+  return list;
+}
+
+/** @param {GraphNode} node @returns {import("../../draw/status.mjs").MarkAnchor} */
+function placeMarks(node) {
+  const { x, y, width: w, height: h } = node;
+  const geo = node.data.geo;
+  const inset = 3;
+  /** Groups: how far above their top line the marks are centred, so that they reach 2 px into the group. */
+  const lift = 6;
+  if (geo?.placement === "below") {
+    const [iw] = geo.icon;
+    const left = x + (w - iw) / 2;
+    return { x: left + iw + 2, y, badges: "right", limit: x + w + STATUS_SIZE / 2 };
+  }
+  if (node.shape === "diamond")
+    return { x: x + w * 0.75, y: y + h * 0.25, badges: "right", limit: x + w + STATUS_SIZE / 2 };
+  if (
+    node.shape === "usecase" ||
+    node.shape === "circle" ||
+    node.shape === "cloud" ||
+    node.data.round
+  ) {
+    // The point of the ellipse at 45 degrees. The corner of its box is far off the line.
+    const quarter = Math.SQRT1_2 / 2;
+    return {
+      x: x + w / 2 + w * quarter,
+      y: y + h / 2 - h * quarter,
+      badges: "right",
+      limit: x + w + STATUS_SIZE / 2,
+    };
+  }
+  if (node.container) {
+    if (node.shape === "package" || node.shape === "folder") {
+      // The free space right of the tab, on the line of the body.
+      return {
+        x: x + w,
+        y: y + (geo?.headerHeight ?? 0) - lift,
+        limit: x + tabWidth(node) + 6,
+        spill: true,
+      };
+    }
+    if (node.shape === "frame" && geo?.blocks?.length) {
+      const tag = Math.max(...geo.blocks.map((/** @type {any} */ b) => b.width)) + 20 + 8;
+      return { x: x + w, y: y - lift, limit: x + tag + 6, spill: true };
+    }
+    return { x: x + w, y: y - lift, limit: x, spill: true };
+  }
+  if (geo?.generics) {
+    // The type parameter box sticks out of the top right corner.
+    const gw = geo.generics.width + 10;
+    return { x: x + w - gw - STATUS_SIZE / 2 - 2, y, limit: x };
+  }
+  // A tiny node, such as a port, lets a row reach a little beyond its left edge.
+  return { x: x + w - inset, y, limit: Math.min(x, x + w - 96) };
 }
 
 /**

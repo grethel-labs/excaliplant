@@ -1,0 +1,36 @@
+@startuml
+@status alias:web ok "Serving requests"
+@status alias:queue warning "Backlog is 91% of the limit"
+@badge alias:queue "12k"
+@status alias:worker busy "Rebuilding the search index"
+@badge alias:worker "3 jobs"
+@status alias:db error "Primary is not reachable"
+@badge alias:db "replica"
+@status alias:cache off "Switched off for maintenance"
+@status alias:mail unknown "No report for 15 minutes"
+@status alias:region ok "All services in the region are up"
+@badge alias:region "eu"
+@badge alias:region "prod"
+@status alias:ops ok "On call: Sam"
+@badge alias:ops "2 open"
+left to right direction
+component "Web" as web
+queue "Jobs" as queue
+component "Worker" as worker
+database "Orders DB" as db
+component "Cache" as cache
+cloud "Mail relay" as mail
+actor "Ops" as ops
+package "Region" as region {
+  rectangle "Backend" as backend {
+    component "Order API" as api
+  }
+}
+web --> api : calls
+api --> queue : enqueues
+queue --> worker : delivers
+api --> db : reads and writes
+api ..> cache : looks up
+worker --> mail : sends
+ops --> web : watches
+@enduml
