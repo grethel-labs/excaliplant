@@ -60,6 +60,8 @@ const states = new WeakMap();
  * @property {Map<string, Collapsed>} groups
  * @property {Map<string, { group: Collapsed, item: Item }>} hidden By the ID of what is hidden.
  * @property {Element | null} layer
+ * @property {MutationObserver} observer
+ * @property {boolean} stale Whether the SVG has changed since it was read.
  */
 
 /** @param {SVGSVGElement} svg */
@@ -159,21 +161,31 @@ export function resetStatus(svg, id) {
  * @returns {State}
  */
 function stateOf(svg) {
-  let state = states.get(svg);
-  if (state) return state;
+  const known = states.get(svg);
+  if (known) return known;
+  const view = /** @type {Window & typeof globalThis} */ (svg.ownerDocument.defaultView);
+  const observer = new view.MutationObserver((records) => {
+    if (hasNews(own, records)) own.stale = true;
+  });
   /** @type {State} */
-  state = {
+  const own = {
     overrides: new Map(),
     drawings: new Map(),
     slots: new Map(),
     groups: new Map(),
     hidden: new Map(),
     layer: null,
+    observer,
+    stale: true,
   };
-  states.set(svg, state);
-  const own = state;
+  states.set(svg, own);
+  observer.observe(svg, {
+    subtree: true,
+    childList: true,
+    attributeFilter: ["key", "kind", "status-slot", "content"].map((s) => `data-excaliplant-${s}`),
+  });
   svg.addEventListener("excaliplant:update", () => refresh(svg, own));
-  return state;
+  return own;
 }
 
 /**
@@ -185,18 +197,25 @@ function stateOf(svg) {
  * @returns {string | null}
  */
 function placeOf(svg, state, id) {
-  const find = () => {
-    for (const at of [id, state.hidden.get(id)?.group.id]) {
-      const slot = at === undefined ? undefined : state.slots.get(at);
-      if (at !== undefined && slot?.isConnected && slot.closest("svg") === svg) return at;
-    }
-    return null;
-  };
-  const at = find();
-  if (at !== null) return at;
-  scan(svg, state);
-  return find();
+  // Reading everything again for each unknown ID would be slow.
+  if (state.stale || hasNews(state, state.observer.takeRecords())) scan(svg, state);
+  const at = state.slots.has(id) ? id : state.hidden.get(id)?.group.id;
+  return at !== undefined && state.slots.has(at) ? at : null;
 }
+
+/**
+ * Whether changes of the SVG can concern what `scan()` read, and not only the
+ * symbols that this module draws.
+ * @param {State} state
+ * @param {MutationRecord[]} records
+ */
+const hasNews = (state, records) =>
+  records.some(
+    ({ type, target, addedNodes, removedNodes }) =>
+      type === "attributes" ||
+      (target !== state.layer &&
+        [...addedNodes, ...removedNodes].some((node) => node !== state.layer)),
+  );
 
 /**
  * Read where symbols have their place, and what collapsed groups hide.
@@ -204,6 +223,8 @@ function placeOf(svg, state, id) {
  * @param {State} state
  */
 function scan(svg, state) {
+  state.observer.takeRecords();
+  state.stale = false;
   state.slots.clear();
   state.groups.clear();
   state.hidden.clear();
