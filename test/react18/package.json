@@ -1,0 +1,10 @@
+{
+  "name": "excaliplant-react18-test",
+  "private": true,
+  "description": "React 18 for test/react.test.mjs. The root project has React 19, and npm cannot install both there.",
+  "dependencies": {
+    "@types/react": "18.3.33",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  }
+}

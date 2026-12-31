@@ -64,6 +64,10 @@
       "types": "./types/browser/drag.d.mts",
       "default": "./src/browser/drag.mjs"
     },
+    "./react": {
+      "types": "./types/browser/react.d.mts",
+      "default": "./src/browser/react.mjs"
+    },
     "./preprocess": "./src/core/preprocess/preprocessor.mjs",
     "./registry": "./src/core/registry.mjs",
     "./markdown": "./src/markdown/index.mjs",
@@ -141,12 +145,23 @@
     "elkjs": "^0.12.1",
     "roughjs": "^4.6.6"
   },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/react": "^19.3.4",
     "acorn": "8.19.0",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.0",
     "prettier": "^3.10.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2"
   },
   "engines": {
