@@ -8,7 +8,7 @@
 
 import { identifyGraph } from "../../model/identity.mjs";
 import { literalCreole, parseCreole, plainText } from "../../syntax/creole.mjs";
-import { MAX_STATUS_TEXT } from "../../draw/status.mjs";
+import { MAX_STATUS_TEXT, oneLine, shorten, worstStatus } from "../../draw/status.mjs";
 import { mergeEdges } from "./merged_edges.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
@@ -25,21 +25,15 @@ import { mergeEdges } from "./merged_edges.mjs";
  * @property {Map<GraphNode, GraphNode>} within Collapsed group that hides a node or group.
  * @property {GraphEdge[]} edges Every edge of the source.
  * @property {Map<string, { from: string, to: string }>} ends Nodes that each edge connects in the source, by internal edge number.
+ * @property {Map<string, Status>} statuses Those of the source, by internal ID.
  * @property {Map<string, string>} ids Public IDs of the edges of the source, by internal edge number.
  */
-
-/**
- * Severity of the statuses, worst first. A collapsed group without a status of
- * its own shows the first of these that something inside has.
- * @type {readonly import("../../draw/status.mjs").StatusState[]}
- */
-export const STATUS_SEVERITY = Object.freeze(["error", "warning", "unknown", "busy", "off", "ok"]);
 
 /** A region of a composite state is a part of it, not a group that a person sees. @param {GraphNode} n */
 const isRegion = (n) => n.data.region === true;
 
 /** @param {GraphNode} n */
-const isDrawn = (n) => !n.hidden && !n.removed && !isRegion(n);
+export const isDrawn = (n) => !n.hidden && !n.removed && !isRegion(n);
 
 /**
  * @param {GraphModel} model Parsed model. It is changed.
@@ -112,6 +106,9 @@ export function collapseGroups(model, { ids, controls }) {
   const edgeIds = new Map([...identities.edges].map(([id, { element }]) => [id, element.id]));
   const edges = model.edges;
   if (hidden.size) {
+    // An edge to something that is not drawn is not drawn either.
+    const absent = new Set(nodes.filter((n) => n.hidden || n.removed).map((n) => n.id));
+    for (const e of edges) if (absent.has(e.from) || absent.has(e.to)) e.hidden = true;
     /** @type {Map<string, string>} */
     const shownAs = new Map();
     for (const [n, group] of within) shownAs.set(n.id, group.id);
@@ -121,13 +118,15 @@ export function collapseGroups(model, { ids, controls }) {
       if (token) tokens.add(token);
     }
   }
-  model.collapsed = { groups, hidden, within, edges, ends, ids: edgeIds };
+  /** @type {CollapsedGraph} */
+  const collapsed = { groups, hidden, within, edges, ends, ids: edgeIds, statuses: new Map() };
+  model.collapsed = collapsed;
 
   return {
     unknown: [...ids].filter((id) => !known.has(id)),
     isHidden: (alias) => gone.has(alias),
     isGoneId: (sceneId) => startsWithToken(sceneId, tokens),
-    statuses: (statuses) => rollUp(statuses, hidden, (id) => gone.has(id)),
+    statuses: (statuses) => rollUp(statuses, collapsed, (id) => gone.has(id)),
   };
 }
 
@@ -176,38 +175,29 @@ function startsWithToken(sceneId, tokens) {
  * Statuses without those of hidden parts. A collapsed group that has none gets
  * the worst one inside, with the name of the part that has it.
  * @param {Status[]} statuses
- * @param {Map<GraphNode, GraphNode[]>} hidden
+ * @param {CollapsedGraph} collapsed Gets the statuses of the hidden parts.
  * @param {(id: string) => boolean} isGone
  * @returns {Status[]}
  */
-function rollUp(statuses, hidden, isGone) {
+function rollUp(statuses, collapsed, isGone) {
   const byTarget = new Map(statuses.map((s) => [s.target, s]));
+  collapsed.statuses = byTarget;
   const out = statuses.filter((s) => !isGone(s.target));
-  for (const [group, parts] of hidden) {
+  for (const [group, parts] of collapsed.hidden) {
     if (byTarget.has(group.id)) continue;
-    /** @type {{ node: GraphNode, status: Status }[]} */
-    const inside = [];
-    for (const node of parts) {
-      const status = isDrawn(node) && byTarget.get(node.id);
-      if (status) inside.push({ node, status });
-    }
-    const state = STATUS_SEVERITY.find((s) => inside.some((i) => i.status.state === s));
-    if (!state) continue;
-    const same = inside.filter((i) => i.status.state === state);
-    const [{ node, status }] = same;
-    const parse = node.data.literal ? literalCreole : parseCreole;
-    const name = oneLine(plainText(parse(node.label))) || node.id;
-    const more = same.length > 1 ? ` (+${same.length - 1})` : "";
-    const about = oneLine(status.text ?? "");
-    const text = shorten(about ? `${name}: ${about}` : name, MAX_STATUS_TEXT - more.length) + more;
-    out.push({ target: group.id, state, text, line: status.line });
+    const worst = worstStatus(
+      parts.filter(isDrawn).map((n) => ({ n, status: byTarget.get(n.id) })),
+      ({ n }) => nameOf(n),
+    );
+    if (!worst) continue;
+    const { state, text, item } = worst;
+    out.push({ target: group.id, state, text, line: item.status?.line ?? null });
   }
   return out;
 }
 
-/** @param {string} text */
-const oneLine = (text) => text.replace(/\s+/g, " ").trim();
-
-/** @param {string} text @param {number} length */
-const shorten = (text, length) =>
-  text.length <= length ? text : `${text.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;
+/** The label of a node or group in one short line, or its alias. @param {GraphNode} node */
+export function nameOf(node) {
+  const parse = node.data.literal ? literalCreole : parseCreole;
+  return shorten(oneLine(plainText(parse(node.label))) || node.id, MAX_STATUS_TEXT);
+}

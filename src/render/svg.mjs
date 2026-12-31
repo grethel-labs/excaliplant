@@ -351,7 +351,37 @@ function elementAttributes(el) {
   const number = edge ? element.count : element.hidden;
   if (Number.isSafeInteger(number) && number > 0)
     out += ` data-excaliplant-${edge ? "count" : "hidden"}="${number}"`;
-  return out + (edge ? "" : positionAttributes(el));
+  return out + (edge ? "" : positionAttributes(el)) + contentAttribute(el);
+}
+
+/**
+ * What a collapsed group hides or a merged line stands for, as JSON. The browser
+ * modules read it with `readContent()`.
+ * @param {any} el
+ */
+function contentAttribute(el) {
+  const { own, nodes, edges } = el.customData?.excaliplantContent ?? {};
+  /** @param {unknown} list @param {(entry: unknown[]) => boolean} isEntry */
+  const entries = (list, isEntry) =>
+    Array.isArray(list) ? list.filter((entry) => Array.isArray(entry) && isEntry(entry)) : [];
+  /** @param {unknown} part */
+  const isText = (part) => typeof part === "string";
+  const content = {
+    own: own === true || undefined,
+    nodes: entries(
+      nodes,
+      ([id, ...about]) =>
+        isText(id) && about.length <= 3 && about.every((part) => part === null || isText(part)),
+    ),
+    edges: entries(edges, (ids) => ids.length === 3 && ids.every(isText)),
+  };
+  if (!content.own && !content.nodes.length && !content.edges.length) return "";
+  // JSON escapes most of what XML cannot carry.
+  const text = JSON.stringify(content).replace(
+    /[\uFFFE\uFFFF]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16)}`,
+  );
+  return ` data-excaliplant-content="${attributeText(text)}"`;
 }
 
 /** Whether XML can represent a text. @param {string} text */

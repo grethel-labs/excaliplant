@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render, renderAll, renderGraph } from "../src/index.mjs";
-import { STATUS_SEVERITY } from "../src/diagrams/graph/collapse.mjs";
+import { STATUS_SEVERITY } from "../src/draw/status.mjs";
 import { STATUS_STATES } from "../src/draw/status.mjs";
 import { edit, problemsOf, randomDiagram, sourceOf } from "./graph_geometry.mjs";
 
