@@ -64,6 +64,25 @@ export const LAYOUT_CACHE_LIMITS = Object.freeze({
 });
 
 /**
+ * What a layout snapshot (`previousLayout`) may contain. It comes back from the
+ * host and is untrusted. Coordinates and sizes are in pixels.
+ * @type {Readonly<{ maxCoordinate: number, maxPoints: number, maxDepth: number }>}
+ */
+export const SNAPSHOT_LIMITS = Object.freeze({
+  maxCoordinate: 1_000_000,
+  maxPoints: 500,
+  maxDepth: 200,
+});
+
+/**
+ * Budget for keeping an earlier layout, in counted steps instead of time, so
+ * that the result does not depend on the machine. A diagram that needs more
+ * gets a regular layout.
+ * @type {Readonly<{ maxWork: number }>}
+ */
+export const ARRANGE_LIMITS = Object.freeze({ maxWork: 8_000_000 });
+
+/**
  * Merge user overrides into the defaults, ignoring non-finite or negative values.
  * @param {Partial<Limits>} [overrides]
  * @returns {Limits}
