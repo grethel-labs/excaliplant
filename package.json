@@ -48,6 +48,10 @@
       "types": "./types/browser/status.d.mts",
       "default": "./src/browser/status.mjs"
     },
+    "./path": {
+      "types": "./types/browser/path.d.mts",
+      "default": "./src/browser/path.mjs"
+    },
     "./preprocess": "./src/core/preprocess/preprocessor.mjs",
     "./registry": "./src/core/registry.mjs",
     "./markdown": "./src/markdown/index.mjs",

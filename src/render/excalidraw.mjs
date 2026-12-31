@@ -9,7 +9,7 @@
  * @property {number} version
  * @property {string} source
  * @property {any[]} elements
- * @property {{ viewBackgroundColor: string, gridSize: number | null }} appState
+ * @property {{ viewBackgroundColor: string, gridSize: number | null, excaliplantPathColors?: string }} appState
  * @property {Record<string, never>} files
  */
 
@@ -18,7 +18,7 @@ export const SOURCE_URL = "https://github.com/grethel-labs/excaliplant";
 /**
  * Wrap canvas elements in an Excalidraw document.
  * @param {any[]} elements
- * @param {{ background: string }} options
+ * @param {{ background: string, pathColors?: string }} options `pathColors` are the theme colours that `highlightPath()` uses.
  * @returns {ExcalidrawDocument}
  */
 export function createDocument(elements, options) {
@@ -27,7 +27,11 @@ export function createDocument(elements, options) {
     version: 2,
     source: SOURCE_URL,
     elements,
-    appState: { viewBackgroundColor: options.background, gridSize: null },
+    appState: {
+      viewBackgroundColor: options.background,
+      gridSize: null,
+      ...(options.pathColors !== undefined && { excaliplantPathColors: options.pathColors }),
+    },
     files: {},
   };
 }

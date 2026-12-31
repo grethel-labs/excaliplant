@@ -34,6 +34,9 @@ if (!(Number(viaBrowser) > 100)) throw new Error("PNG broken under --conditions=
 const { diffScenes, mountDiagram } = await import("@grethel-labs/excaliplant/live");
 if (diffScenes(result, result).changed.length || typeof mountDiagram !== "function")
   throw new Error("live entry broken");
+const { findPath, highlightPath } = await import("@grethel-labs/excaliplant/path");
+if (typeof highlightPath !== "function" || findPath(result, "x", "y") !== null)
+  throw new Error("path entry broken");
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 

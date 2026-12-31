@@ -309,7 +309,8 @@ test("logical element attributes escape names and reject malformed metadata", as
     customData: { excaliplantElement },
   }));
   const imported = excalidrawToSvg(doc, { interactive: true, embedFont: false });
-  assert.deepEqual(imported.match(/ data-excaliplant-[^>]*/g), [
+  const withoutColours = imported.replace(/ data-excaliplant-path-colors="[^"]*"/, "");
+  assert.deepEqual(withoutColours.match(/ data-excaliplant-[^>]*/g), [
     ' data-excaliplant-kind="edge" data-excaliplant-key="a&#10;&lt;b&gt;" data-excaliplant-from="a" data-excaliplant-to="b"',
   ]);
 });
@@ -868,4 +869,84 @@ test("status directives and data use null-prototype safe targets", async () => {
   );
   assert.ok(result.excalidraw.elements.some((e) => e.customData?.excaliplantMark));
   assert.equal({}.state, undefined);
+});
+
+test("path colours in a document cannot break out of the SVG tag", async () => {
+  const r = await renderGraph({
+    version: 1,
+    nodes: [{ id: "a" }, { id: "b" }],
+    edges: [{ from: "a", to: "b" }],
+  });
+  assert.match(
+    await r.toSvg({ interactive: true, embedFont: false }),
+    /^<svg [^>]*data-excaliplant-path-colors="path=#/,
+  );
+  for (const hostile of [
+    'path=#112233"onload="alert(1),#ffffff,#000000',
+    "path=#112233,#ffffff,#000000;ok=red,#ffffff,#000000",
+    "path=#112233,#ffffff,#000000;".repeat(5),
+    "path=url(#x),#ffffff,#000000",
+    "path=#112233,#ffffff,#000000\n",
+    ["path=#112233,#ffffff,#000000"],
+    { toString: () => "path=#112233,#ffffff,#000000" },
+    42,
+    null,
+  ]) {
+    const doc = structuredClone(r.excalidraw);
+    doc.appState.excaliplantPathColors = hostile;
+    const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+    assert.doesNotMatch(svg, /data-excaliplant-path-colors|onload/, String(hostile));
+  }
+});
+
+test("findPath and the path check cope with hostile IDs and scenes", async () => {
+  const { findPath } = await import("../src/browser/path.mjs");
+  const { checkPath, createPathIndex, resolvePath } = await import("../src/browser/path_graph.mjs");
+  const ids = ["__proto__", "constructor", "toString", 'a"b', "<b>", "x y", "hasOwnProperty"];
+  const r = await renderGraph({
+    version: 1,
+    nodes: ids.map((id) => ({ id })),
+    edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+  });
+  const found = findPath(r, ids[0], ids.at(-1));
+  assert.deepEqual(found.nodes, ids);
+  assert.equal(found.edges.length, ids.length - 1);
+  assert.equal(Object.getPrototypeOf(found.edges), Array.prototype);
+  assert.equal({}.polluted, undefined);
+  // A scene from outside is only read: odd values, a deep structure and getters.
+  const odd = {
+    type: "excalidraw",
+    elements: [
+      { customData: { excaliplantElement: { kind: "node", id: "a" } } },
+      { customData: { excaliplantElement: { kind: "node", id: "b" } } },
+      { customData: { excaliplantElement: { kind: "edge", id: "e", from: "a", to: "b" } } },
+      { customData: { excaliplantElement: { kind: "edge", id: {}, from: "a", to: "b" } } },
+      { customData: { excaliplantElement: "node" } },
+      { customData: null },
+      null,
+    ],
+  };
+  assert.deepEqual(findPath(odd, "a", "b"), { nodes: ["a", "b"], edges: ["e"] });
+  const index = createPathIndex(odd.elements.map((el) => el?.customData?.excaliplantElement));
+  const plan = resolvePath(
+    index,
+    checkPath(
+      JSON.parse(
+        '{"nodes":["a","b","__proto__"],"edges":["__proto__"],"states":{"__proto__":"ok","e":"failed"}}',
+      ),
+    ),
+  );
+  assert.deepEqual(plan.edges.get("e"), { state: "failed", forward: true });
+  assert.deepEqual(plan.missing, [
+    { kind: "edge", id: "__proto__" },
+    { kind: "node", id: "__proto__" },
+  ]);
+  // Input limits.
+  assert.throws(() => checkPath({ nodes: new Array(10001).fill("a") }), TypeError);
+  assert.throws(() => checkPath({ edges: new Array(10001).fill("a") }), TypeError);
+  assert.throws(
+    () =>
+      checkPath({ states: Object.fromEntries(Array.from({ length: 10001 }, (_, i) => [i, "ok"])) }),
+    TypeError,
+  );
 });
