@@ -40,6 +40,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "input"
+        },
+        "excaliplantPosition": {
+          "x": 0,
+          "y": 62.5
         }
       }
     },
@@ -233,6 +237,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "source"
+        },
+        "excaliplantPosition": {
+          "x": 185.87,
+          "y": 52.5
         }
       }
     },
@@ -426,6 +434,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "parser"
+        },
+        "excaliplantPosition": {
+          "x": 466.34,
+          "y": 52.5
         }
       }
     },
@@ -619,6 +631,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "draw"
+        },
+        "excaliplantPosition": {
+          "x": 732.61,
+          "y": 52.5
         }
       }
     },
@@ -808,6 +824,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "scene"
+        },
+        "excaliplantPosition": {
+          "x": 994.59,
+          "y": 52.5
         }
       }
     },

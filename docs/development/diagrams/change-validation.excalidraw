@@ -40,6 +40,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "agents"
+        },
+        "excaliplantPosition": {
+          "x": 42,
+          "y": 52.5
         }
       }
     },
@@ -233,6 +237,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "code"
+        },
+        "excaliplantPosition": {
+          "x": 34,
+          "y": 180.5
         }
       }
     },
@@ -430,6 +438,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "example"
+        },
+        "excaliplantPosition": {
+          "x": 36,
+          "y": 308.5
         }
       }
     },
@@ -623,6 +635,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "test"
+        },
+        "excaliplantPosition": {
+          "x": 0,
+          "y": 426.5
         }
       }
     },
@@ -816,6 +832,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "gallery"
+        },
+        "excaliplantPosition": {
+          "x": 241,
+          "y": 416.5
         }
       }
     },
@@ -1009,6 +1029,10 @@
         "excaliplantElement": {
           "kind": "node",
           "id": "review"
+        },
+        "excaliplantPosition": {
+          "x": 1,
+          "y": 544.5
         }
       }
     },
