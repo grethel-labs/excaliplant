@@ -5,6 +5,7 @@
  */
 
 import { checkPath, createPathIndex, findPath, resolvePath } from "./path_graph.mjs";
+import { contentOf } from "../draw/content.mjs";
 import { COLOR, KINDS, readThemeColors } from "./theme_colors.mjs";
 
 export { findPath };
@@ -104,6 +105,9 @@ function checkOptions(options) {
  * - Groups that contain a highlighted node are dimmed less, so that the node
  *   keeps its surroundings. Hover and click states of hooks stay visible on
  *   dimmed elements.
+ * - A step that a collapsed group hides shows on that group, or on the line that
+ *   stands for the edge. The worst state of the steps counts there: `failed`,
+ *   then `unknown`, then `ok`, then none. A step can also name the group itself.
  * - IDs that the diagram does not have are not an error. They are listed in
  *   `missing` of the result, and the rest of the path is shown. If nothing of
  *   the path exists, nothing is dimmed.
@@ -380,6 +384,7 @@ export function highlightPath(svg, path, options) {
         id: key,
         from: el.getAttribute("data-excaliplant-from") ?? undefined,
         to: el.getAttribute("data-excaliplant-to") ?? undefined,
+        content: contentOf(el),
       })),
     );
     const plan = resolvePath(index, request);

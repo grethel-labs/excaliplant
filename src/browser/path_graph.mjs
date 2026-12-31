@@ -3,12 +3,14 @@
  * @module browser/path_graph
  */
 
+import { readContent } from "../draw/content.mjs";
 import { sceneDocument } from "./scene_diff.mjs";
 
 /** Longest path, in nodes or edges, and most states that one call accepts. */
 export const MAX_PATH_ITEMS = 10000;
 
 /** @typedef {import("./scene_diff.mjs").Scene} Scene */
+/** @typedef {import("../draw/content.mjs").Content} Content */
 
 /**
  * A path through a diagram, as nodes in order and optionally edges.
@@ -40,20 +42,30 @@ export const MAX_PATH_ITEMS = 10000;
  */
 
 /**
+ * An edge of the diagram, with its ends as they are when every group is
+ * expanded. `drawn` is the line that shows it, which has another ID if it stands
+ * for several edges. It is `null` for an edge within a collapsed group.
+ * @typedef {PathEdge & { drawn: PathEdge | null }} SourceEdge
+ */
+
+/**
  * The nodes, groups and edges that a diagram has, in drawing order.
  * @typedef {object} PathIndex
- * @property {Set<string>} vertices IDs of nodes and groups.
- * @property {PathEdge[]} edges Edges whose two ends exist, each ID once.
+ * @property {Set<string>} vertices IDs of the nodes and groups that are drawn.
+ * @property {Map<string, string>} hidden The collapsed group around each node or group that is not.
+ * @property {PathEdge[]} edges Lines that are drawn and whose two ends exist, each ID once.
+ * @property {SourceEdge[]} source The edges behind them and those in collapsed groups. Without
+ *   collapsed groups they are the same as `edges`.
  */
 
 /** @param {unknown} value */
 const text = (value) => (typeof value === "string" ? value : undefined);
 
 /**
- * Collect the logical elements from `{ kind, id, from?, to? }` entries in
- * drawing order. Entries that are not well formed are ignored, an edge needs
- * both of its ends.
- * @param {Iterable<{ kind?: unknown, id?: unknown, from?: unknown, to?: unknown } | null | undefined>} entries
+ * Collect the logical elements from `{ kind, id, from?, to?, content? }`
+ * entries in drawing order. Entries that are not well formed are ignored, an
+ * edge needs both of its ends.
+ * @param {Iterable<{ kind?: unknown, id?: unknown, from?: unknown, to?: unknown, content?: Content | null } | null | undefined>} entries
  * @returns {PathIndex}
  */
 export function createPathIndex(entries) {
@@ -61,20 +73,52 @@ export function createPathIndex(entries) {
   const vertices = new Set();
   /** @type {Map<string, PathEdge>} */
   const found = new Map();
+  /** @type {Map<string, string>} */
+  const inside = new Map();
+  /** @type {Map<string, Content>} */
+  const contents = new Map();
+  /** @type {Map<string, Content>} */
+  const parts = new Map();
   for (const entry of entries) {
     const id = text(entry?.id);
     if (id === undefined) continue;
-    if (entry?.kind === "node" || entry?.kind === "group") vertices.add(id);
-    else if (entry?.kind === "edge" && !found.has(id)) {
+    const content = entry?.content;
+    if (entry?.kind === "node" || entry?.kind === "group") {
+      vertices.add(id);
+      if (!content || contents.has(id)) continue;
+      contents.set(id, content);
+      for (const n of content.nodes) if (!inside.has(n.id)) inside.set(n.id, id);
+    } else if (entry?.kind === "edge") {
       const from = text(entry.from);
       const to = text(entry.to);
-      if (from !== undefined && to !== undefined) found.set(id, { id, from, to });
+      if (from !== undefined && to !== undefined && !found.has(id)) found.set(id, { id, from, to });
+      if (content && !parts.has(id)) parts.set(id, content);
     }
   }
   const edges = [...found.values()].filter(
     ({ from, to }) => vertices.has(from) && vertices.has(to),
   );
-  return { vertices, edges };
+  // What is drawn is not hidden, whatever a group says.
+  const hidden = new Map([...inside].filter(([id]) => !vertices.has(id)));
+  /** @type {Map<string, SourceEdge>} */
+  const source = new Map();
+  /** @param {PathEdge} edge @param {PathEdge | null} drawn */
+  const add = ({ id, from, to }, drawn) => {
+    if (!source.has(id)) source.set(id, { id, from, to, drawn });
+  };
+  /** @param {string} id */
+  const shown = (id) => (vertices.has(id) ? id : hidden.get(id));
+  for (const [id, content] of contents)
+    for (const edge of content.edges)
+      if (shown(edge.from) === id && shown(edge.to) === id) add(edge, null);
+  for (const drawn of edges) {
+    const behind = (parts.get(drawn.id)?.edges ?? []).filter((edge) => {
+      const [from, to] = [shown(edge.from), shown(edge.to)];
+      return (from === drawn.from && to === drawn.to) || (from === drawn.to && to === drawn.from);
+    });
+    for (const edge of behind.length ? behind : [drawn]) add(edge, drawn);
+  }
+  return { vertices, hidden, edges, source: [...source.values()] };
 }
 
 /**
@@ -86,24 +130,33 @@ export function createPathIndex(entries) {
 export function indexScene(scene) {
   const { elements } = sceneDocument(scene);
   return createPathIndex(
-    elements.map((el) => (el?.isDeleted ? null : el?.customData?.excaliplantElement)),
+    elements.map((el) => {
+      const { excaliplantElement: element, excaliplantContent } =
+        (!el?.isDeleted && el?.customData) || {};
+      if (!element) return null;
+      const { kind, id, from, to } = element;
+      return { kind, id, from, to, content: readContent(excaliplantContent) };
+    }),
   );
 }
 
 /**
  * Edges between ordered pairs, in source order.
- * @param {PathIndex} index
- * @returns {Map<string, Map<string, PathEdge[]>>}
+ * @template {PathEdge} E
+ * @param {Iterable<E>} edges
+ * @param {(id: string) => string} [end] What an edge ends at.
+ * @returns {Map<string, Map<string, E[]>>}
  */
-function pairs(index) {
-  /** @type {Map<string, Map<string, PathEdge[]>>} */
+function pairs(edges, end = (id) => id) {
+  /** @type {Map<string, Map<string, E[]>>} */
   const forward = new Map();
-  for (const edge of index.edges) {
-    let row = forward.get(edge.from);
-    if (!row) forward.set(edge.from, (row = new Map()));
-    const list = row.get(edge.to);
+  for (const edge of edges) {
+    const [from, to] = [end(edge.from), end(edge.to)];
+    let row = forward.get(from);
+    if (!row) forward.set(from, (row = new Map()));
+    const list = row.get(to);
     if (list) list.push(edge);
-    else row.set(edge.to, [edge]);
+    else row.set(to, [edge]);
   }
   return forward;
 }
@@ -127,7 +180,12 @@ function pairs(index) {
  *   in drawing order wins, edges in their direction before the others. The result is always the same for the same scene.
  * - A group is a node like any other. It is linked by the edges that end at it
  *   and is not linked to what it contains.
- * - Edges that were not drawn, for example hidden ones, do not exist here.
+ * - What a collapsed group hides is still there: a path leads through it, and
+ *   has the IDs that it has when the group is expanded. A collapsed group as
+ *   `from` or `to` stands for everything inside it, so the path starts or ends
+ *   at the nearest node there.
+ * - Edges that were not drawn for another reason, for example hidden ones, do
+ *   not exist here.
  * - The search is linear in the number of nodes and edges. It copes with cycles.
  *
  * @param {Scene} scene
@@ -153,9 +211,16 @@ export function findPath(scene, from, to, options = {}) {
  * @returns {Found | null}
  */
 export function shortestPath(index, from, to, directed) {
-  const { vertices } = index;
-  if (!vertices.has(from) || !vertices.has(to)) return null;
+  const { vertices, hidden, source } = index;
+  if (![from, to].every((id) => vertices.has(id) || hidden.has(id))) return null;
   if (from === to) return { nodes: [from], edges: [] };
+  /** What an end stands for. @param {string} end @param {string} other */
+  const allOf = (end, other) => {
+    const all = [end];
+    if (hidden.get(other) !== end)
+      for (const [id, group] of hidden) if (group === end) all.push(id);
+    return all;
+  };
   /** @type {Map<string, { edge: PathEdge, next: string }[]>} */
   const adjacent = new Map();
   /** @param {string} at @param {PathEdge} edge @param {string} next */
@@ -166,27 +231,31 @@ export function shortestPath(index, from, to, directed) {
   };
   // Edges are followed in their direction first, so that of parallel edges the
   // one drawn the way the path goes wins, as with `highlightPath()`.
-  for (const edge of index.edges) if (edge.from !== edge.to) link(edge.from, edge, edge.to);
+  for (const edge of source) if (edge.from !== edge.to) link(edge.from, edge, edge.to);
   if (!directed) {
-    for (const edge of index.edges) if (edge.from !== edge.to) link(edge.to, edge, edge.from);
+    for (const edge of source) if (edge.from !== edge.to) link(edge.to, edge, edge.from);
   }
   /** @type {Map<string, { before: string, edge: PathEdge } | null>} */
-  const reached = new Map([[from, null]]);
-  const queue = [from];
-  for (let head = 0; head < queue.length && !reached.has(to); head++) {
+  const reached = new Map(allOf(from, to).map((id) => [id, null]));
+  const queue = [...reached.keys()];
+  const goals = new Set(allOf(to, from));
+  /** @type {string | undefined} */
+  let goal;
+  for (let head = 0; head < queue.length && goal === undefined; head++) {
     const at = queue[head];
     for (const { edge, next } of adjacent.get(at) ?? []) {
       if (reached.has(next)) continue;
       reached.set(next, { before: at, edge });
       queue.push(next);
+      if (goal === undefined && goals.has(next)) goal = next;
     }
   }
-  if (!reached.has(to)) return null;
+  if (goal === undefined) return null;
   /** @type {string[]} */
-  const nodes = [to];
+  const nodes = [goal];
   /** @type {string[]} */
   const edges = [];
-  for (let step = reached.get(to); step; step = reached.get(step.before)) {
+  for (let step = reached.get(goal); step; step = reached.get(step.before)) {
     nodes.push(step.before);
     edges.push(step.edge.id);
   }
@@ -243,26 +312,42 @@ export function checkPath(path) {
   return { nodes, edges, states };
 }
 
+/** Worst first. Something drawn that stands for several steps has the worst of their states. */
+const SEVERITY = ["failed", "unknown", "ok"];
+
+/** @param {(PathState | null | undefined)[]} states @returns {PathState | null} */
+const worst = (...states) =>
+  /** @type {PathState | undefined} */ (SEVERITY.find((s) => states.some((x) => x === s))) ?? null;
+
 /**
  * @typedef {object} ResolvedPath
- * @property {Map<string, PathState | null>} nodes Nodes and groups to emphasize.
+ * @property {Map<string, PathState | null>} nodes Drawn nodes and groups to emphasize.
  * @property {Map<string, { state: PathState | null, forward: boolean }>} edges
- *   Edges to emphasize. `forward` is false for an edge that the path follows
+ *   Drawn edges to emphasize. `forward` is false for an edge that the path follows
  *   against its direction, or whose direction is not known.
  * @property {MissingStep[]} missing
  */
 
 /**
- * Match a path against what a diagram has. Never throws for unknown IDs.
+ * Match a path against what a diagram has. Never throws for unknown IDs. Steps
+ * that a collapsed group hides show on the group, or on the line that stands
+ * for the edge.
  * @param {PathIndex} index
  * @param {ReturnType<typeof checkPath>} path
  * @returns {ResolvedPath}
  */
 export function resolvePath(index, path) {
-  const { vertices } = index;
-  const forward = pairs(index);
-  /** @type {Map<string, PathEdge>} */
-  const byId = new Map(index.edges.map((edge) => [edge.id, edge]));
+  const { vertices, hidden, source } = index;
+  /** @param {string} id */
+  const shown = (id) => hidden.get(id) ?? id;
+  const collapsed = new Set(hidden.values());
+  /** Whether a step to `id` can use an edge that ends at `end`. @param {string} end @param {string} id */
+  const reaches = (end, id) => end === id || (collapsed.has(id) && shown(end) === id);
+  const forward = pairs(source);
+  const between = collapsed.size ? pairs(source, shown) : forward;
+  /** @type {Map<string, SourceEdge>} */
+  const byId = new Map(index.edges.map((edge) => [edge.id, { ...edge, drawn: edge }]));
+  for (const edge of source) byId.set(edge.id, edge);
   /** @type {ResolvedPath} */
   const out = { nodes: new Map(), edges: new Map(), missing: [] };
   /** @type {Set<string>} */
@@ -275,15 +360,41 @@ export function resolvePath(index, path) {
     out.missing.push(step);
   };
   /** @param {string} id */
-  const addNode = (id) => out.nodes.set(id, path.states.get(id) ?? null);
-  /** @param {PathEdge} edge @param {boolean} along */
-  const addEdge = (edge, along) => {
-    if (!out.edges.has(edge.id)) {
-      out.edges.set(edge.id, { state: path.states.get(edge.id) ?? null, forward: along });
+  const addNode = (id) =>
+    out.nodes.set(shown(id), worst(out.nodes.get(shown(id)), path.states.get(id)));
+  /** Edges of the source that were added. @type {Set<string>} */
+  const added = new Set();
+  /** @param {SourceEdge} edge @param {boolean} along */
+  const addEdge = ({ id, from, drawn }, along) => {
+    if (added.has(id)) return;
+    added.add(id);
+    const state = path.states.get(id);
+    if (!drawn) {
+      const group = shown(from);
+      out.nodes.set(group, worst(out.nodes.get(group), state));
+      return;
     }
+    const before = out.edges.get(drawn.id);
+    out.edges.set(drawn.id, {
+      state: worst(before?.state, state, path.states.get(drawn.id)),
+      // A merged line can run against an edge that it stands for.
+      forward: before?.forward ?? along === (shown(from) === drawn.from),
+    });
   };
+  /**
+   * The first edge from `a` to `b`. A collapsed group stands for what is in it.
+   * @param {string} a @param {string} b
+   */
+  const link = (a, b) =>
+    forward.get(a)?.get(b)?.[0] ??
+    (collapsed.has(a) || collapsed.has(b)
+      ? between
+          .get(shown(a))
+          ?.get(shown(b))
+          ?.find((edge) => reaches(edge.from, a) && reaches(edge.to, b))
+      : undefined);
 
-  /** Explicit edges, by the ordered pair they link. @type {Map<string, PathEdge[]>} */
+  /** Explicit edges, by the ordered pair they link. @type {Map<string, SourceEdge[]>} */
   const chosen = new Map();
   for (const id of path.edges) {
     const edge = byId.get(id);
@@ -291,7 +402,16 @@ export function resolvePath(index, path) {
       report({ kind: "edge", id });
       continue;
     }
-    for (const key of [`${edge.from}\n${edge.to}`, `${edge.to}\n${edge.from}`]) {
+    const [from, to] = [edge.from, edge.to];
+    const ends = [
+      [from, to],
+      [to, from],
+    ];
+    // A step can also name the group that hides an end.
+    for (const a of new Set([from, shown(from)]))
+      for (const b of new Set([to, shown(to)]))
+        if ((a !== from || b !== to) && a !== b) ends.push([a, b], [b, a]);
+    for (const key of ends.map(([a, b]) => `${a}\n${b}`)) {
       const list = chosen.get(key);
       if (list) list.push(edge);
       else chosen.set(key, [edge]);
@@ -305,7 +425,7 @@ export function resolvePath(index, path) {
   /** @type {string | null} */
   let last = null;
   for (const id of path.nodes) {
-    if (!vertices.has(id)) {
+    if (!vertices.has(id) && !hidden.has(id)) {
       report({ kind: "node", id });
       last = null;
       continue;
@@ -315,9 +435,9 @@ export function resolvePath(index, path) {
       const [a, b] = [last, id];
       went.add(`${a}\n${b}`);
       const explicit = chosen.get(`${a}\n${b}`)?.[0];
-      const edge = explicit ?? forward.get(a)?.get(b)?.[0] ?? forward.get(b)?.get(a)?.[0];
+      const edge = explicit ?? link(a, b) ?? link(b, a);
       if (edge) {
-        addEdge(edge, edge.from === a);
+        addEdge(edge, reaches(edge.from, a) && reaches(edge.to, b));
         covered.add(edge.id);
       } else {
         report({ kind: "step", from: a, to: b });
@@ -325,12 +445,15 @@ export function resolvePath(index, path) {
     }
     last = id;
   }
+  /** @param {string} from @param {string} to */
+  const wentAlong = (from, to) =>
+    [from, shown(from)].some((a) => [to, shown(to)].some((b) => went.has(`${a}\n${b}`)));
   // Explicit edges that no pair of nodes asked for stand for themselves.
   for (const id of path.edges) {
     const edge = byId.get(id);
-    if (!edge || covered.has(id) || out.edges.has(id)) continue;
+    if (!edge || covered.has(id) || added.has(id)) continue;
     // Against the direction of the edge only if the path goes that way.
-    const against = went.has(`${edge.to}\n${edge.from}`) && !went.has(`${edge.from}\n${edge.to}`);
+    const against = wentAlong(edge.to, edge.from) && !wentAlong(edge.from, edge.to);
     addEdge(edge, !against);
     addNode(edge.from);
     addNode(edge.to);

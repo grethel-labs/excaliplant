@@ -65,6 +65,7 @@ function findPath(
 - `edges` are edge IDs, either `<from>-><to>#<n>` or the ID an author gave. An
   edge between two consecutive nodes is used there, which chooses between
   parallel edges. Any other edge is highlighted together with its two ends.
+- A path keeps its IDs when groups are [collapsed](#collapsed-groups).
 - `states` is keyed by node, group or edge ID. An ID that names both a node and
   an edge applies to both. A step without a state is only emphasized.
 - IDs are the [stable IDs](hooks.md#logical-elements) of the diagram. IDs and
@@ -80,7 +81,7 @@ no metadata, so they cannot be part of a path.
 ## Missing elements
 
 Unknown IDs never throw and never stop the rest of the path from showing.
-`missing` lists them, each once, in the order they are met:
+Elements that a collapsed group hides are not missing. `missing` lists them, each once, in the order they are met:
 
 - `{ kind: "node", id }`: no node or group has this ID.
 - `{ kind: "edge", id }`: no edge has this ID.
@@ -98,6 +99,29 @@ update that changes `missing`.
 
 A second call on the same SVG replaces the first one. The handle of the first
 one does nothing afterwards.
+
+## Collapsed groups
+
+A path through hidden elements shows on what is drawn for them: a hidden node or
+group on its [collapsed group](groups.md), an edge within the group on the group
+too, and any other edge on the line that ends at the group, which can stand for
+several. A host passes the same path whether a group is collapsed or expanded,
+and the highlight changes with the update.
+
+- The group and a merged line have the worst state of the steps they stand for:
+  `failed`, then `unknown`, then `ok`, then none. As elsewhere, a state counts
+  only if its element is in the path.
+- `missing` is the same as in the expanded diagram.
+- A path can also name what is drawn, for example `["internet", "office"]` or the
+  ID of a merged line. This is only a path while the group is collapsed, unless
+  an edge ends at the group itself.
+
+`findPath()` searches the expanded diagram too, and returns the IDs of hidden
+nodes and edges. So a way that does not exist inside the group is not found,
+although lines lead to it and away from it. A collapsed group as `from` or `to`
+stands for everything in it: the path starts or ends at the nearest element
+there, and `nodes` has the ID of that element. Of several shortest paths it can
+choose another one than in the expanded diagram.
 
 ## How a step looks
 

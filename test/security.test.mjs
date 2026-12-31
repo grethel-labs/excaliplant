@@ -947,6 +947,96 @@ test("positions in an imported scene are data", async () => {
   ]);
 });
 
+test("what a collapsed group hides in an imported scene is data", async () => {
+  const { readContent } = await import("../src/draw/content.mjs");
+  const { findPath } = await import("../src/browser/path.mjs");
+  const { excalidraw } = await render("@startuml\ncomponent a\n@enduml");
+  const [template] = excalidraw.elements;
+  const values = [
+    null,
+    "nodes",
+    [["a"]],
+    { nodes: "abc", edges: { length: 1 }, own: "yes" },
+    {
+      nodes: [null, 1, "a", [], [1], [{}], ["a", {}], ["a", null, null, null, "b"]],
+      edges: [["a"], ["a", "b", 1]],
+    },
+    {
+      nodes: [
+        ["__proto__", '"><script>', "error", "\u0000\uFFFE\uD800"],
+        ["b", null, "url(//x)"],
+      ],
+      edges: [["constructor", "__proto__", "toString"]],
+      own: true,
+      __proto__: null,
+    },
+  ];
+  const doc = {
+    ...excalidraw,
+    elements: values.map((excaliplantContent) => ({
+      ...template,
+      customData: { excaliplantElement: { kind: "group", id: "a" }, excaliplantContent },
+    })),
+  };
+  const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+  const found = [...svg.matchAll(/data-excaliplant-content="([^"]*)"/g)].map(([, text]) => text);
+  assert.equal(found.length, 1);
+  assert.doesNotMatch(found[0], /[<>\u0000-\u001f\uD800-\uDFFF\uFFFE]/);
+  const text = found[0].replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<");
+  assert.deepEqual(readContent(JSON.parse(text)), {
+    own: true,
+    nodes: [
+      {
+        id: "__proto__",
+        name: '"><script>',
+        status: { state: "error", text: "\u0000\uFFFE\uD800" },
+      },
+      { id: "b", name: "b", status: null },
+    ],
+    edges: [{ id: "constructor", from: "__proto__", to: "toString" }],
+  });
+  for (const value of values.slice(0, 4)) assert.equal(readContent(value), null);
+  // Long texts are left out, and so is everything after a fixed number of entries.
+  const long = readContent({ nodes: [["a", "x".repeat(201), "ok", "x".repeat(201)]] });
+  assert.deepEqual(long?.nodes, [{ id: "a", name: "a", status: { state: "ok" } }]);
+  const many = readContent({ nodes: Array.from({ length: 100_001 }, (_, i) => [`n${i}`]) });
+  assert.equal(many?.nodes.length, 100_000);
+  // A group that claims to hide what is drawn, itself, or the content of others changes no path.
+  const element = (excaliplantElement, excaliplantContent) => ({
+    ...template,
+    customData: { excaliplantElement, excaliplantContent },
+  });
+  const nodes = [["g"], ["a"], ["__proto__"], ["x"], ["x"]];
+  const scene = {
+    ...excalidraw,
+    elements: [
+      element(
+        { kind: "group", id: "g" },
+        {
+          nodes,
+          edges: [
+            ["no", "a", "b"],
+            ["e", "x", "gone"],
+          ],
+        },
+      ),
+      element({ kind: "group", id: "h" }, { nodes: [["x"]], edges: [["h", "x", "x"]] }),
+      element({ kind: "node", id: "a" }),
+      element({ kind: "node", id: "b" }),
+      element({ kind: "edge", id: "a-b", from: "a", to: "b" }, { edges: [["wrong", "x", "b"]] }),
+      element(
+        { kind: "edge", id: "b-g", from: "b", to: "g" },
+        { edges: [["in", "b", "__proto__"]] },
+      ),
+    ],
+  };
+  assert.deepEqual(findPath(scene, "a", "__proto__"), {
+    nodes: ["a", "b", "__proto__"],
+    edges: ["a-b", "in"],
+  });
+  assert.equal(findPath(scene, "a", "x"), null);
+});
+
 test("mcp: tool arguments cannot name files or switch on includes", async () => {
   const { createServer } = await import("../src/mcp/index.mjs");
   const server = createServer({ executor: "inline" });
