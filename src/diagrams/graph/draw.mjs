@@ -126,15 +126,17 @@ export function drawGraph(model, canvas) {
     /** @type {Map<string, { x: number, y: number, w: number, h: number }[]>} */
     const ends = new Map();
     for (const v of visible) {
-      for (const [node, pts, head] of [
+      const reversed = [...v.pts].reverse();
+      for (const [node, pts, head] of /** @type {const} */ ([
         [v.from, v.pts, v.edge.startHead],
-        [v.to, [...v.pts].reverse(), v.edge.endHead],
-      ]) {
+        [v.to, reversed, v.edge.endHead],
+      ])) {
         const list = ends.get(node.id) ?? [];
         list.push(edgeEnd(pts, !!head));
         ends.set(node.id, list);
       }
     }
+    /** @type {{ x: number, y: number, w: number, h: number }[]} */
     const taken = [];
     for (const node of nodes) {
       const anchor = { ...markAnchor(node), avoid: ends.get(node.id), taken };
