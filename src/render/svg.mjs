@@ -70,13 +70,25 @@ function color(c, fallback) {
 const num = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
 
 /**
- * Convert an Excalidraw document to SVG markup.
+ * Everything the SVG of a document consists of. `renderElement` depends on
+ * nothing but the element, `background` and `options.interactive`.
+ * @typedef {object} SvgPlan
+ * @property {any[]} elements Elements to draw, in drawing order.
+ * @property {number} width
+ * @property {number} height
+ * @property {string} background Validated colour.
+ * @property {string} transform Places the elements inside the padding.
+ * @property {(el: any) => string} renderElement Markup of one element: a single `<g>`, or nothing.
+ */
+
+/**
+ * Prepare a document for drawing without rendering its elements. Shared by
+ * {@link excalidrawToSvg} and live updates.
  * @param {import("./excalidraw.mjs").ExcalidrawDocument} doc
  * @param {SvgOptions} [options]
- * @returns {string}
- * @public
+ * @returns {SvgPlan}
  */
-export function excalidrawToSvg(doc, options = {}) {
+export function planSvg(doc, options = {}) {
   const padding = Math.max(0, Math.min(1000, options.padding ?? 24));
   const elements = (doc.elements ?? []).filter((e) => !e.isDeleted);
   /** @type {Map<any, HookVariants> | null} */
@@ -88,13 +100,24 @@ export function excalidrawToSvg(doc, options = {}) {
     }
   }
   const b = bounds(elements, hooks);
-  const w = num(b.w + padding * 2);
-  const h = num(b.h + padding * 2);
-  const bg = color(options.background ?? doc.appState?.viewBackgroundColor, "#ffffff");
-  const out = [];
-  out.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`,
-  );
+  const background = color(options.background ?? doc.appState?.viewBackgroundColor, "#ffffff");
+  return {
+    elements,
+    width: num(b.w + padding * 2),
+    height: num(b.h + padding * 2),
+    background,
+    transform: `translate(${num(padding - b.x)} ${num(padding - b.y)})`,
+    renderElement: (el) => renderElement(el, background, hooks?.get(el), hooks !== null),
+  };
+}
+
+/**
+ * Assemble the SVG document around the markup of its elements.
+ * @param {SvgPlan} plan
+ * @param {string} body
+ * @param {SvgOptions} [options]
+ */
+export function wrapSvg({ width: w, height: h, background, transform }, body, options = {}) {
   const css =
     options.embedFont === false
       ? ""
@@ -102,14 +125,26 @@ export function excalidrawToSvg(doc, options = {}) {
         ? excalifontFaceCss()
         : // `&` starts a character reference inside <style> in SVG/HTML markup.
           urlFaceCss(options.fontUrl).replaceAll("&", "&amp;");
-  out.push(
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`,
     `<defs><style>${css}text{font-family:Excalifont,"Segoe UI Emoji",sans-serif;white-space:pre;}</style></defs>`,
-  );
-  if (bg !== "transparent") out.push(`<rect x="0" y="0" width="${w}" height="${h}" fill="${bg}"/>`);
-  out.push(`<g transform="translate(${num(padding - b.x)} ${num(padding - b.y)})">`);
-  for (const el of elements) out.push(renderElement(el, bg, hooks?.get(el), hooks !== null));
-  out.push("</g></svg>");
-  return out.join("");
+    background === "transparent"
+      ? ""
+      : `<rect x="0" y="0" width="${w}" height="${h}" fill="${background}"/>`,
+    `<g transform="${transform}">${body}</g></svg>`,
+  ].join("");
+}
+
+/**
+ * Convert an Excalidraw document to SVG markup.
+ * @param {import("./excalidraw.mjs").ExcalidrawDocument} doc
+ * @param {SvgOptions} [options]
+ * @returns {string}
+ * @public
+ */
+export function excalidrawToSvg(doc, options = {}) {
+  const plan = planSvg(doc, options);
+  return wrapSvg(plan, plan.elements.map(plan.renderElement).join(""), options);
 }
 
 /**
