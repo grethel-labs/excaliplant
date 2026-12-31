@@ -15,7 +15,7 @@ import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
 import { coveredBy, pinNodes } from "./pins.mjs";
 import { readLayout, snapshotLayout } from "../../model/layout_snapshot.mjs";
-import { readPositions, warnCovered } from "../../model/positions.mjs";
+import { hiddenPositions, readPositions, warnCovered } from "../../model/positions.mjs";
 import { tabHeight, withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
@@ -336,11 +336,24 @@ const LAYER_SPACING = 64;
 export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
   sizeEdges(model, theme);
-  const pins = readPositions(runtime.positions, model, runtime.diagnostics);
+  const { shown, hidden } = readPositions(runtime.positions, model, runtime.diagnostics);
+  await placeGraph(model, options, runtime, shown);
+  const inside = hiddenPositions(model, shown, hidden);
+  for (const n of model.nodes.values()) n.data.hiddenPositions = inside.get(n) ?? null;
+  return model;
+}
+
+/**
+ * @param {GraphModel} model Sized model.
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ * @param {Map<GraphNode, import("../../model/positions.mjs").Position>} pins In scene coordinates.
+ */
+async function placeGraph(model, options, runtime, pins) {
   for (const n of model.nodes.values()) n.data.pinned = pins.has(n);
   if (runtime.previousLayout !== undefined && runtime.previousLayout !== null) {
     const problem = await keepLayout(model, options, runtime, runtime.previousLayout, pins);
-    if (!problem) return model;
+    if (!problem) return;
     runtime.diagnostics?.warn(`previousLayout was not used: ${problem}`);
     clearLayout(model);
   }
@@ -348,13 +361,12 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
     const regular = await runtime.regularLayout();
     for (const n of model.nodes.values()) n.data.pinned = pins.has(n);
     const problem = await keepLayout(model, options, runtime, regular, pins, true);
-    if (!problem) return model;
+    if (!problem) return;
     runtime.diagnostics?.warn(`positions was not used: ${problem}`);
     clearLayout(model);
   }
   for (const n of model.nodes.values()) n.data.pinned = false;
   await elkLayout(model, options, runtime);
-  return model;
 }
 
 /** @param {GraphModel} model */

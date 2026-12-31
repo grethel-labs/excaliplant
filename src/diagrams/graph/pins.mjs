@@ -21,9 +21,16 @@ import { SpatialIndex } from "../../layout/spatial.mjs";
  * @param {boolean} [options.loose] Nothing makes way, so parts may overlap.
  */
 export function pinNodes(held, pins, { regular = false, loose = false } = {}) {
+  for (const group of [...held.keys()].sort((a, b) => a.depth - b.depth))
+    if (held.get(group)?.node) expandAround(group, held, pins);
   const before = new Map([...held].map(([n, h]) => [n, { x: h.x, y: h.y }]));
-  if (regular) for (const group of groupsAround(pins)) followContent(group, held, pins);
-  for (const n of [...pins.keys()].sort((a, b) => a.depth - b.depth)) {
+  // From the outside in: a group that moves takes the ones in it along.
+  const all = [...pins.keys(), ...(regular ? groupsAround(pins) : [])];
+  for (const n of all.sort((a, b) => a.depth - b.depth)) {
+    if (!pins.has(n)) {
+      followContent(n, held, pins);
+      continue;
+    }
     const { x, y } = /** @type {Position} */ (pins.get(n));
     const h = held.get(n);
     if (h) moveContent(n, held, x - h.x, y - h.y);
@@ -34,7 +41,7 @@ export function pinNodes(held, pins, { regular = false, loose = false } = {}) {
   for (const [n, h] of held) {
     const old = before.get(n);
     if (!old || old.x !== h.x || old.y !== h.y) h.moved = true;
-    if (old) h.from = old;
+    if (old && !h.fresh) h.from = old;
     if (loose) h.exact = true;
   }
 }
@@ -63,8 +70,7 @@ export function coveredBy(nodes, pins) {
 }
 
 /**
- * Groups without a position of their own that hold pinned elements, from the
- * outside inwards.
+ * Groups without a position of their own that hold pinned elements.
  * @param {Map<GraphNode, Position>} pins
  */
 function groupsAround(pins) {
@@ -72,7 +78,7 @@ function groupsAround(pins) {
   const groups = new Set();
   for (const n of pins.keys())
     for (let p = n.parent; p && !groups.has(p); p = p.parent) if (!pins.has(p)) groups.add(p);
-  return [...groups].sort((a, b) => a.depth - b.depth);
+  return groups;
 }
 
 /**
@@ -105,6 +111,36 @@ function followContent(group, held, pins) {
   moveContent(group, held, dx, dy);
 }
 
+/**
+ * A group that is expanded now can have been moved while it was collapsed. It
+ * goes to its own position, or to where its pinned content is.
+ * @param {GraphNode} group
+ * @param {Map<GraphNode, HeldNode>} held
+ * @param {Map<GraphNode, Position>} pins
+ */
+function expandAround(group, held, pins) {
+  const own = /** @type {HeldNode} */ (held.get(group));
+  let [from, to] = [/** @type {Position} */ (own), pins.get(group)];
+  if (!to) {
+    const pinned = contentOf(group).filter((c) => pins.has(c));
+    if (!pinned.length) return;
+    const first = pinned.find((c) => held.has(c));
+    // Nothing is known about its content, so it is drawn around that.
+    if (!first) return void held.delete(group);
+    const h = /** @type {HeldNode} */ (held.get(first));
+    [from, to] = [h.node ?? h, /** @type {Position} */ (pins.get(first))];
+  }
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  held.set(group, movedBy(own, dx, dy));
+  moveContent(group, held, dx, dy);
+}
+
+/** @param {HeldNode} h @param {number} dx @param {number} dy @returns {HeldNode} */
+function movedBy(h, dx, dy) {
+  const node = h.node && { x: h.node.x + dx, y: h.node.y + dy };
+  return { ...h, x: h.x + dx, y: h.y + dy, ...(node && { node }) };
+}
+
 /** Whether every element in a group is pinned. @param {GraphNode} group @param {Map<GraphNode, Position>} pins @returns {boolean} */
 function isPinnedInside(group, pins) {
   const children = group.children.filter((c) => !c.removed);
@@ -119,7 +155,7 @@ function moveContent(group, held, dx, dy) {
   if (!dx && !dy) return;
   for (const c of contentOf(group)) {
     const h = held.get(c);
-    if (h) held.set(c, { ...h, x: h.x + dx, y: h.y + dy });
+    if (h) held.set(c, movedBy(h, dx, dy));
   }
 }
 

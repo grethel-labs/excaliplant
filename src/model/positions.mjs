@@ -5,6 +5,7 @@
  */
 
 import { POSITION_LIMITS } from "../core/limits.mjs";
+import { offsetsIn } from "./collapsed_layout.mjs";
 import { identifyGraph } from "./identity.mjs";
 
 /** @typedef {import("./graph.mjs").GraphModel} GraphModel */
@@ -42,18 +43,30 @@ export function readPosition(value) {
 }
 
 /**
+ * Positions of what a collapsed group hides, for a person who moves the group:
+ * they have to go along. In scene coordinates.
+ * @typedef {object} HiddenPositions
+ * @property {Position} corner Upper left corner of the group if it were expanded.
+ * @property {Positions} positions
+ */
+
+/**
  * The chosen positions of the elements that `model` has. The option wins over
  * the position in the data. Entries that cannot be used are reported and left out.
  * @param {unknown} option Value of the render option.
  * @param {GraphModel} model
  * @param {import("../core/diagnostics.mjs").Diagnostics} [diagnostics]
- * @returns {Map<GraphNode, Position>}
+ * @returns {{ shown: Map<GraphNode, Position>, hidden: Map<GraphNode, Position> }}
+ *   `hidden` are those in collapsed groups. They count again when the group is expanded.
  */
 export function readPositions(option, model, diagnostics) {
-  /** @type {Map<GraphNode, Position>} */
-  const out = new Map();
-  for (const n of model.nodes.values())
-    if (!n.removed && n.data.position) out.set(n, n.data.position);
+  const out = { shown: new Map(), hidden: new Map() };
+  const within = [...(model.collapsed?.within.keys() ?? [])];
+  for (const [nodes, into] of /** @type {const} */ ([
+    [model.nodes.values(), out.shown],
+    [within, out.hidden],
+  ]))
+    for (const n of nodes) if (!n.removed && n.data.position) into.set(n, n.data.position);
   if (option === undefined || option === null) return out;
   if (typeof option !== "object" || Array.isArray(option)) {
     diagnostics?.warn("positions was not used: it is not an object");
@@ -61,10 +74,9 @@ export function readPositions(option, model, diagnostics) {
   }
   /** @type {Map<string, GraphNode>} */
   const byId = new Map();
-  for (const [key, { element }] of identifyGraph(model).nodes) {
-    const node = /** @type {GraphNode} */ (model.nodes.get(key));
-    if (!node.removed) byId.set(element.id, node);
-  }
+  const ids = identifyGraph(model).nodes;
+  for (const node of [...model.nodes.values(), ...within])
+    if (!node.removed) byId.set(/** @type {any} */ (ids.get(node.id)).element.id, node);
   /** @type {{ unknown: string[], invalid: string[] }} */
   const left = { unknown: [], invalid: [] };
   for (const id of Object.keys(option)) {
@@ -74,7 +86,7 @@ export function readPositions(option, model, diagnostics) {
     const position = node && readPosition(value);
     if (!node) left.unknown.push(id);
     else if (!position) left.invalid.push(id);
-    else out.set(node, position);
+    else (model.nodes.has(node.id) ? out.shown : out.hidden).set(node, position);
   }
   if (left.unknown.length)
     diagnostics?.warn(`positions: the diagram has no node or group ${names(left.unknown)}`);
@@ -82,6 +94,44 @@ export function readPositions(option, model, diagnostics) {
     diagnostics?.warn(
       `positions: x and y must be numbers up to ${POSITION_LIMITS.maxCoordinate} for ${names(left.invalid)}`,
     );
+  return out;
+}
+
+/** About what a group needs beside and above its content. */
+const BORDER = { x: 32, y: 72 };
+
+/**
+ * What the collapsed groups of a laid-out model hide that has a position.
+ * @param {GraphModel} model
+ * @param {Map<GraphNode, Position>} shown
+ * @param {Map<GraphNode, Position>} hidden
+ * @returns {Map<GraphNode, HiddenPositions>} By collapsed group.
+ */
+export function hiddenPositions(model, shown, hidden) {
+  /** @type {Map<GraphNode, HiddenPositions>} */
+  const out = new Map();
+  if (!hidden.size) return out;
+  const { nodes } = identifyGraph(model);
+  const idOf = (/** @type {GraphNode} */ n) => /** @type {any} */ (nodes.get(n.id)).element.id;
+  for (const [group, parts] of model.collapsed?.hidden ?? []) {
+    // The outermost first, like the arranger does it.
+    const pinned = parts.filter((n) => hidden.has(n)).sort((a, b) => a.depth - b.depth);
+    if (!pinned.length) continue;
+    const at = (/** @type {GraphNode} */ n) => /** @type {Position} */ (hidden.get(n));
+    let corner = shown.get(group);
+    if (!corner && model.hiddenLayouts) {
+      const offsets = offsetsIn(idOf(group), model.hiddenLayouts);
+      const first = pinned.find((n) => offsets.has(idOf(n)));
+      const off = first && offsets.get(idOf(first));
+      if (first && off) corner = { x: at(first).x - off.x, y: at(first).y - off.y };
+    }
+    corner ??= {
+      x: Math.min(...pinned.map((n) => at(n).x - BORDER.x * (n.depth - group.depth))),
+      y: Math.min(...pinned.map((n) => at(n).y - BORDER.y * (n.depth - group.depth))),
+    };
+    const positions = Object.fromEntries(pinned.map((n) => [idOf(n), { ...at(n) }]));
+    out.set(group, { corner: { ...corner }, positions });
+  }
   return out;
 }
 

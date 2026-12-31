@@ -273,10 +273,12 @@ export class Canvas {
    * is the corner of its layout box, which a shape need not touch. Stored on one
    * primitive of the node.
    * @param {any} element A primitive of the node.
-   * @param {{ x: number, y: number, parent: string | null, fixed: boolean }} place
-   *   `parent` is the group around it, `fixed` a position that somebody chose.
+   * @param {{ x: number, y: number, parent: string | null, fixed: boolean, hidden?: import("../model/positions.mjs").HiddenPositions | null }} place
+   *   `parent` is the group around it, `fixed` a position that somebody chose,
+   *   `hidden` those of what a collapsed group hides. They stay as they are,
+   *   whatever happens to the drawing.
    */
-  markPosition(element, { x, y, parent, fixed }) {
+  markPosition(element, { x, y, parent, fixed, hidden }) {
     this.#spendMetadata(parent === null ? 0 : writtenLength(parent));
     element.customData = {
       ...element.customData,
@@ -285,6 +287,7 @@ export class Canvas {
         y: round(y),
         ...(parent !== null && { parent }),
         ...(fixed && { fixed }),
+        ...(hidden && { hidden }),
       },
     };
   }

@@ -19,6 +19,9 @@ function placeOf({ layout }, id) {
   return { x: n.x + layout.origin.x, y: n.y + layout.origin.y };
 }
 
+/** Not hidden by a collapsed group. */
+const isDrawn = ({ layout }, id) => Object.hasOwn({ ...layout.nodes, ...layout.groups }, id);
+
 /** Moved by a distance, rounded as `excaliplant:move` does it. */
 const shifted = ({ x, y }, dx, dy) => ({
   x: Math.round((x + dx) * 100) / 100,
@@ -33,6 +36,7 @@ const sceneOf = ({ excalidraw }, id) =>
 
 function assertPlaced(result, positions, message) {
   for (const [id, { x, y }] of Object.entries(positions)) {
+    if (!isDrawn(result, id)) continue;
     const at = placeOf(result, id);
     assert.ok(Math.abs(at.x - x) < 0.01 && Math.abs(at.y - y) < 0.01, `${message ?? ""} ${id}`);
     const scene = sceneOf(result, id);
@@ -404,10 +408,21 @@ test("the same input with its own layout gives the same layout", async () => {
     const { data, first, positions, r } = await overlapping(seed);
     // Without an earlier layout, with the one of the plain diagram, and after a drag.
     let layout = r.pick([undefined, stored(first.layout)]);
+    // Half of them with groups that are collapsed and expanded in between.
+    const collapsed = new Set();
     for (let round = 0; round < 3; round++) {
+      if (seed % 4 > 1) {
+        const id = r.pick(data.nodes.filter((n) => n.group)).id;
+        if (!collapsed.delete(id)) collapsed.add(id);
+      }
       const results = [];
       for (let i = 0; i < 4; i++) {
-        const result = await renderGraph(data, { positions, previousLayout: layout });
+        const result = await renderGraph(data, {
+          positions,
+          previousLayout: layout,
+          collapsed: [...collapsed],
+          collapsible: seed % 4 > 1,
+        });
         assertPlaced(result, positions, `seed ${seed}`);
         layout = stored(result.layout);
         results.push(rounded(layout));
@@ -524,4 +539,209 @@ test("an element that has to stay below one with a position is reported", async 
     previousLayout: { ...previousLayout, nodes: { a: box(100), b: box(200) } },
   });
   assert.deepEqual(apart.diagnostics, []);
+});
+
+const OFFICE = {
+  version: 1,
+  nodes: [
+    { id: "net" },
+    { id: "office", label: "Office", shape: "rectangle", group: true },
+    { id: "rack", label: "Rack", group: true, parent: "office" },
+    { id: "sw", parent: "rack" },
+    { id: "nas", parent: "rack" },
+    { id: "pc", parent: "office" },
+    { id: "tv" },
+  ],
+  edges: [
+    { from: "net", to: "sw" },
+    { from: "sw", to: "nas" },
+    { from: "sw", to: "pc" },
+    { from: "net", to: "tv" },
+  ],
+};
+
+/** The `positions` that `enableDrag()` reports when a collapsed group is dropped at `to`. */
+function dropped(result, id, to) {
+  const { corner, positions } = sceneOf(result, id).hidden ?? { positions: {} };
+  return {
+    [id]: to,
+    ...Object.fromEntries(
+      Object.entries(positions).map(([name, p]) => [
+        name,
+        shifted(p, to.x - corner.x, to.y - corner.y),
+      ]),
+    ),
+  };
+}
+
+/** Where elements are, from the corner of a group. */
+const insideOf = (result, group, ids) => {
+  const corner = placeOf(result, group);
+  return ids.map((id) => {
+    const at = placeOf(result, id);
+    return [id, Math.round(at.x - corner.x), Math.round(at.y - corner.y)];
+  });
+};
+
+test("positions of hidden elements are kept without a diagnostic and count again", async () => {
+  const first = await renderGraph(OFFICE);
+  const positions = {
+    nas: shifted(placeOf(first, "nas"), 40, 90),
+    pc: shifted(placeOf(first, "pc"), 120, 60),
+  };
+  const open = await renderGraph(OFFICE, { positions, previousLayout: first.layout });
+  // In the option and in the data.
+  const inData = {
+    ...OFFICE,
+    nodes: OFFICE.nodes.map((n) => ({
+      ...n,
+      ...(positions[n.id] && { position: positions[n.id] }),
+    })),
+  };
+  for (const [data, given] of [
+    [OFFICE, positions],
+    [inData, undefined],
+  ]) {
+    for (const collapsed of [["office"], ["rack"], ["office", "rack"]]) {
+      const options = { positions: given, collapsed, strict: true };
+      const closed = await renderGraph(data, { ...options, previousLayout: open.layout });
+      assert.deepEqual(closed.diagnostics, []);
+      assert.deepEqual((await renderGraph(data, options)).diagnostics, []);
+      const again = await renderGraph(data, {
+        positions: given,
+        previousLayout: stored(closed.layout),
+      });
+      assertPlaced(again, positions, collapsed.join());
+      assert.deepEqual(placeOf(again, "office"), placeOf(open, "office"));
+    }
+  }
+  const odd = { nas: { x: "1", y: 2 }, nowhere: { x: 1, y: 2 } };
+  const { diagnostics } = await renderGraph(OFFICE, { positions: odd, collapsed: ["office"] });
+  assert.deepEqual(
+    diagnostics.map((d) => d.message.replace(/^.*(?=")(".*")$/, "$1")),
+    ['"nowhere"', '"nas"'],
+  );
+});
+
+test("a collapsed group is where it was put, and its corner stays when it is expanded", async () => {
+  const first = await renderGraph(OFFICE);
+  for (const [group, previousLayout] of [
+    ["office", first.layout],
+    ["rack", first.layout],
+    ["office", undefined],
+  ]) {
+    const positions = { [group]: { x: 700, y: -150 } };
+    let layout = previousLayout;
+    for (const collapsed of [[group], [], [group], []]) {
+      const result = await renderGraph(OFFICE, { positions, collapsed, previousLayout: layout });
+      assert.deepEqual(result.diagnostics, []);
+      assertPlaced(result, positions, group);
+      layout = previousLayout && stored(result.layout);
+    }
+  }
+});
+
+test("what was dragged with a collapsed group is in it when it is expanded", async () => {
+  const first = await renderGraph(OFFICE);
+  const positions = {
+    nas: shifted(placeOf(first, "nas"), 40, 90),
+    pc: shifted(placeOf(first, "pc"), 120, 60),
+  };
+  const open = await renderGraph(OFFICE, { positions, previousLayout: first.layout });
+  const ids = ["rack", "sw", "nas", "pc"];
+  // With and without an own position of the group, and also collapsed inside.
+  for (const own of [{}, { office: { x: 900, y: 500 } }, { rack: placeOf(open, "rack") }]) {
+    const all = { ...positions, ...own };
+    const before = await renderGraph(OFFICE, { positions: all, previousLayout: open.layout });
+    for (const collapsed of [["office"], ["office", "rack"]]) {
+      const closed = await renderGraph(OFFICE, {
+        positions: all,
+        collapsed,
+        previousLayout: before.layout,
+      });
+      const to = shifted(placeOf(closed, "office"), 1200, -800);
+      const moved = { ...all, ...dropped(closed, "office", to) };
+      const there = await renderGraph(OFFICE, {
+        positions: moved,
+        collapsed,
+        previousLayout: stored(closed.layout),
+      });
+      assertPlaced(there, moved);
+      // One after the other, from the outside in.
+      let last = there;
+      for (const still of collapsed.map((_, i) => collapsed.slice(i + 1)))
+        last = await renderGraph(OFFICE, {
+          positions: moved,
+          collapsed: still,
+          previousLayout: stored(last.layout),
+        });
+      assert.deepEqual(last.diagnostics, []);
+      assertPlaced(last, moved);
+      assert.deepEqual(insideOf(last, "office", ids), insideOf(before, "office", ids));
+    }
+  }
+
+  // The diagram was never shown expanded, or the host stores no layout.
+  const closed = await renderGraph(OFFICE, { positions, collapsed: ["office"] });
+  const to = { x: 3000, y: 2000 };
+  const moved = { ...positions, ...dropped(closed, "office", to) };
+  for (const previousLayout of [undefined, stored(closed.layout)]) {
+    const last = await renderGraph(OFFICE, { positions: moved, previousLayout });
+    assertPlaced(last, moved);
+    for (const [id, x, y] of insideOf(last, "office", ids))
+      assert.ok(x > 0 && y > 0 && x < 700 && y < 700, `${id} ${x} ${y}`);
+  }
+});
+
+test("a collapsed group that made way is expanded around the content with a position", async () => {
+  const first = await renderGraph(OFFICE);
+  const positions = { nas: placeOf(first, "nas"), pc: placeOf(first, "pc") };
+  const open = await renderGraph(OFFICE, { positions, previousLayout: first.layout });
+  const closed = await renderGraph(OFFICE, {
+    positions,
+    collapsed: ["office"],
+    previousLayout: open.layout,
+  });
+  // The television takes the place of the collapsed group.
+  const taken = { ...positions, tv: placeOf(closed, "office") };
+  const pushed = await renderGraph(OFFICE, {
+    positions: taken,
+    collapsed: ["office"],
+    previousLayout: closed.layout,
+  });
+  assert.notDeepEqual(placeOf(pushed, "office"), placeOf(closed, "office"));
+  const last = await renderGraph(OFFICE, { positions, previousLayout: pushed.layout });
+  assertPlaced(last, positions);
+  const ids = ["rack", "nas", "pc"];
+  assert.deepEqual(insideOf(last, "office", ids), insideOf(open, "office", ids));
+});
+
+test("an element makes way for a group with a position that is expanded over it", async () => {
+  const data = {
+    version: 1,
+    nodes: [
+      { id: "g", group: true },
+      ...["a", "b", "c"].map((id) => ({ id, parent: "g" })),
+      { id: "t" },
+    ],
+    edges: [
+      { from: "a", to: "b" },
+      { from: "b", to: "c" },
+    ],
+  };
+  const first = await renderGraph(data);
+  const at = placeOf(first, "g");
+  // Below the collapsed group there is room for it.
+  const closed = await renderGraph(data, {
+    positions: { g: at, t: shifted(at, 10, 150) },
+    collapsed: ["g"],
+    previousLayout: first.layout,
+  });
+  const { layout } = await renderGraph(data, {
+    positions: { g: at },
+    previousLayout: closed.layout,
+  });
+  const { t } = layout.nodes;
+  const { g } = layout.groups;
+  assert.ok(t.x + t.width <= g.x || t.x >= g.x + g.width || t.y >= g.y + g.height);
 });

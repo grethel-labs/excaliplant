@@ -99,6 +99,7 @@ export function drawGraph(model, canvas) {
       y: node.y,
       parent: node.parent ? identities.nodes.get(node.parent.id).element.id : null,
       fixed: node.data.pinned === true,
+      hidden: node.data.hiddenPositions,
     });
   }
   // Edge label backdrops take the colour of the innermost container below them.

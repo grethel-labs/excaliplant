@@ -42,6 +42,8 @@ import { Invalid, box, coordinate, has, own, point, preview, record } from "./sn
  * @property {object} edges
  * @property {Map<string, { from: Box, to: Box }>} ends Boxes that a restored route belongs to, by internal edge number.
  * @property {Record<string, CollapsedLayout> | null} hidden Entries for the next snapshot.
+ * @property {Map<string, { x: number, y: number }>} expanded Where the collapsed node of each group was that is expanded now, by public ID.
+ * @property {Set<string>} fresh Public IDs of what this call brought into the tables.
  */
 
 /**
@@ -54,7 +56,15 @@ import { Invalid, box, coordinate, has, own, point, preview, record } from "./sn
  */
 export function openTables({ nodes, groups, edges, collapsed }, model, ids) {
   /** @type {Tables} */
-  const tables = { nodes, groups, edges, ends: new Map(), hidden: null };
+  const tables = {
+    nodes,
+    groups,
+    edges,
+    ends: new Map(),
+    hidden: null,
+    expanded: new Map(),
+    fresh: new Set(),
+  };
   const isStored = collapsed !== undefined && collapsed !== null;
   if (!isStored && !model.collapsed?.hidden.size) return tables;
   // The object of the host stays as it is.
@@ -111,7 +121,7 @@ class Folding {
 
   /** Put the content of groups back that are not collapsed any more, outer groups first. */
   expand() {
-    const { nodes, groups, edges, ends } = this.tables;
+    const { nodes, groups, edges, ends, expanded, fresh } = this.tables;
     /** @type {Map<string, GraphEdge>} */
     const edgeOf = new Map();
     for (const e of this.model.edges) {
@@ -131,6 +141,8 @@ class Folding {
       const [dx, dy] = [x - entry.at.x, y - entry.at.y];
       const moved = (/** @type {any} */ item) => ({ ...item, x: item.x + dx, y: item.y + dy });
       const { at, nodes: innerNodes, groups: innerGroups, edges: innerEdges, ...geometry } = entry;
+      expanded.set(id, { x, y });
+      fresh.add(id);
       delete (/** @type {any} */ (nodes)[id]);
       /** @type {any} */ (groups)[id] = { ...moved(geometry), parent: own(now, "parent") ?? null };
       for (const [from, to] of [
@@ -139,7 +151,10 @@ class Folding {
       ])
         // What has another place by now, outside of the group, keeps that one.
         for (const [key, item] of Object.entries(from))
-          if (!this.isPlaced(key)) /** @type {any} */ (to)[key] = moved(item);
+          if (!this.isPlaced(key)) {
+            /** @type {any} */ (to)[key] = moved(item);
+            fresh.add(key);
+          }
       for (const [key, item] of Object.entries(innerEdges)) {
         const [from, to] = [item.from, item.to].map((end) =>
           end === id ? entry : (own(innerNodes, end) ?? own(innerGroups, end) ?? item.outer),
@@ -179,6 +194,7 @@ class Folding {
       const { width, height } = group;
       delete (/** @type {any} */ (groups)[id]);
       /** @type {any} */ (nodes)[id] = { ...at, width, height, parent };
+      this.tables.fresh.add(id);
     }
   }
 
@@ -362,6 +378,39 @@ function placeOf({ shape, width }, { x, y, width: space, title }) {
   const isLeft = ["package", "folder", "frame"].includes(shape) || title === 1;
   const free = Math.round(space - width);
   return { x: isLeft ? x : x + (title === 2 ? free : Math.round(free / 2)), y };
+}
+
+/**
+ * Where hidden elements will be when their group is expanded, from the corner of
+ * the group, by public ID. A collapsed group inside is the place of its node.
+ * @param {string} id Of a collapsed group.
+ * @param {Record<string, CollapsedLayout>} entries Checked, as in `model.hiddenLayouts`.
+ * @returns {Map<string, { x: number, y: number }>}
+ */
+export function offsetsIn(id, entries) {
+  /** @type {Map<string, { x: number, y: number }>} */
+  const out = new Map();
+  const seen = new Set([id]);
+  const pending = [{ id, x: 0, y: 0 }];
+  for (const { id: group, x, y } of pending) {
+    if (!has(entries, group)) continue;
+    const entry = entries[group];
+    for (const table of [entry.nodes, entry.groups])
+      for (const [key, item] of Object.entries(table)) {
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const at = { x: x + item.x - entry.x, y: y + item.y - entry.y };
+        out.set(key, at);
+        const inner = own(entries, key);
+        if (inner && table === entry.nodes)
+          pending.push({
+            id: key,
+            x: at.x + inner.x - inner.at.x,
+            y: at.y + inner.y - inner.at.y,
+          });
+      }
+  }
+  return out;
 }
 
 /** End of the ID of a merged line. */

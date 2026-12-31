@@ -49,6 +49,8 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  *   left corner; the caller moves its content along.
  * @property {boolean} [moved] The caller put it somewhere else than where it was
  *   when the routes were made, so they have to be checked against it.
+ * @property {{ x: number, y: number }} [node] A group that was a node before: where that was.
+ * @property {boolean} [fresh] It was not drawn like this before, because a group was collapsed or expanded.
  * @property {{ x: number, y: number }} [from] Where it was then. Without it, everything makes way for what is exact.
  */
 
@@ -838,7 +840,7 @@ class Arrangement {
     let at;
     if (!taken.entries.length) at = area ? [area.x, area.y] : this.beside(links, size);
     else {
-      const axes = [0, 1].map((axis) => this.axisCost(axis, part, links, items));
+      const axes = [0, 1].map((axis) => this.axisCost(axis, part, links, items, area));
       at = this.search(parent, part, links, taken, area, axes);
     }
     const [dx, dy] = [Math.round(at[0]) - part.box.x, Math.round(at[1]) - part.box.y];
@@ -877,9 +879,10 @@ class Arrangement {
    * @param {Part} part
    * @param {Link[]} links
    * @param {GraphNode[]} items
+   * @param {Box | null} area Space in the group.
    * @returns {{ cost: (v: number) => number, wanted: number[] }}
    */
-  axisCost(axis, part, links, items) {
+  axisCost(axis, part, links, items, area) {
     const flow = axis === (this.lr ? 0 : 1);
     const lo = (/** @type {Box} */ b) => (axis === 0 ? b.x : b.y);
     const len = (/** @type {Box} */ b) => (axis === 0 ? b.w : b.h);
@@ -887,8 +890,10 @@ class Arrangement {
       // Next to the node before it in the source, as the regular layout would.
       const own = this.indexOf(part.roots[0]);
       const earlier = items.filter((n) => this.indexOf(n) < own);
-      const last = boxOf(earlier[earlier.length - 1] ?? items[items.length - 1]);
-      const want = flow ? lo(last) : lo(last) + len(last) + this.gap;
+      const near = earlier[earlier.length - 1] ?? items[items.length - 1];
+      const last = near ? boxOf(near) : (area ?? this.area);
+      // The first in its group, with only nodes from elsewhere around.
+      const want = flow || !near ? lo(last) : lo(last) + len(last) + this.gap;
       return { cost: (v) => 0.4 * Math.abs(v - want), wanted: [want] };
     }
     /** @type {((v: number) => number)[]} */

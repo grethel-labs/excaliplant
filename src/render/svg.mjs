@@ -436,14 +436,32 @@ function toggleText(el, state) {
 function positionAttributes(el) {
   const place = el.customData?.excaliplantPosition;
   if (!Number.isFinite(place?.x) || !Number.isFinite(place?.y)) return "";
-  const { x, y, parent, fixed } = place;
+  const { x, y, parent, fixed, hidden } = place;
   return (
     ` data-excaliplant-position="${num(x)} ${num(y)}"` +
     (typeof parent === "string" && isWritable(parent)
       ? ` data-excaliplant-parent="${attributeText(parent)}"`
       : "") +
-    (fixed === true ? ' data-excaliplant-fixed=""' : "")
+    (fixed === true ? ' data-excaliplant-fixed=""' : "") +
+    hiddenAttribute(hidden)
   );
+}
+
+/**
+ * Positions of what a collapsed group hides, as JSON: the corner of the group
+ * and a list, `[[x, y], [[id, x, y], …]]`.
+ * @param {any} hidden
+ */
+function hiddenAttribute(hidden) {
+  const { corner, positions } = hidden ?? {};
+  if (!Number.isFinite(corner?.x) || !Number.isFinite(corner?.y)) return "";
+  if (typeof positions !== "object" || positions === null) return "";
+  const list = Object.entries(positions).filter(
+    ([id, at]) => isWritable(id) && Number.isFinite(at?.x) && Number.isFinite(at?.y),
+  );
+  if (!list.length) return "";
+  const text = JSON.stringify([[corner.x, corner.y], list.map(([id, { x, y }]) => [id, x, y])]);
+  return ` data-excaliplant-hidden-positions="${attributeText(text)}"`;
 }
 
 /** Text that XML can carry. @param {string} value */
