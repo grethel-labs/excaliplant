@@ -78,7 +78,7 @@ const num = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
  * @property {number} height
  * @property {string} background Validated colour.
  * @property {string} transform Places the elements inside the padding.
- * @property {(el: any) => string} renderElement Markup of one element: a single `<g>`, or nothing.
+ * @property {(el: any) => string} renderElement Markup of one element: a single `<g>`, or `<a>` around it, or nothing.
  */
 
 /**

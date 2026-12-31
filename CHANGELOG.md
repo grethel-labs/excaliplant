@@ -8,6 +8,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- Show a diagram with `mountDiagram()` from `@grethel-labs/excaliplant/live` and update it in place: only the SVG nodes of changed elements are touched, and selection, hover, focus and listeners stay. `diffScenes()` compares two scenes without a DOM.
 - Bundle the package for the browser with Vite, esbuild, webpack or Rollup without plugins: the `browser` condition embeds the font and makes `toPng()` reject with `PNG_UNAVAILABLE`; `toSvg({ fontUrl })` loads the font from your own URL.
 - Drawing elements name their node, group or edge in `customData.excaliplantElement`, and interactive SVG in `data-excaliplant-kind`, `-key`, `-from` and `-to`. Edges have IDs such as `orders->payments#1`.
 - Render diagrams from structured JSON data with `renderGraph(data, options)` or the `--graph-data` CLI flag. Nodes, groups and edges use the layout and drawing of graph diagrams, labels are shown as written, and invalid data reports the JSON path. The package ships the JSON Schema as `@grethel-labs/excaliplant/graph-data.schema.json`. See [Graph data](docs/graph-data.md).
