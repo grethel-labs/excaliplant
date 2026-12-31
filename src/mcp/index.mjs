@@ -17,3 +17,16 @@ export { serveHttp } from "./http.mjs";
 export { runMcpCli, runMcpProcess } from "./cli.mjs";
 export { TOOLS, runTool } from "./tools.mjs";
 export { MODERN_VERSIONS, LEGACY_VERSIONS, SUPPORTED_VERSIONS } from "./protocol.mjs";
+
+/** @typedef {import("./server.mjs").ServerOptions} ServerOptions */
+/** @typedef {import("./server.mjs").McpServer} McpServer */
+/** @typedef {import("./server.mjs").HandleOptions} HandleOptions */
+/** @typedef {import("./server.mjs").HandleResult} HandleResult */
+/** @typedef {import("./stdio.mjs").StdioStreams} StdioStreams */
+/** @typedef {import("./http.mjs").HttpOptions} HttpOptions */
+/** @typedef {import("./http.mjs").HttpHandle} HttpHandle */
+/** @typedef {import("./cli.mjs").CliIo} CliIo */
+/** @typedef {import("./tools.mjs").ToolDefinition} ToolDefinition */
+/** @typedef {import("./tools.mjs").ToolEnv} ToolEnv */
+/** @typedef {import("./tools.mjs").CallToolResult} CallToolResult */
+/** @typedef {import("./executor.mjs").Executor} Executor */

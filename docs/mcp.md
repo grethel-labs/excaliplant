@@ -223,6 +223,8 @@ const server = createServer({ includeDir: "./diagrams", timeoutMs: 20_000 });
 await serveStdio(server, { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr });
 ```
 
+The types of this entry point name Node's own, so a TypeScript project needs `@types/node`.
+
 `createServer` also takes `warmup`, `limits`, `maxMessageBytes`, `maxOutputBytes`, `maxBatch`, `executor` (`"worker"`, `"inline"` or a custom executor) and `log`. `serveHttp(server, { port })` is the HTTP transport.
 
 ## Security model

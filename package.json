@@ -68,12 +68,30 @@
       "types": "./types/browser/react.d.mts",
       "default": "./src/browser/react.mjs"
     },
-    "./preprocess": "./src/core/preprocess/preprocessor.mjs",
-    "./registry": "./src/core/registry.mjs",
-    "./markdown": "./src/markdown/index.mjs",
-    "./markdown-it": "./src/markdown/markdown_it.mjs",
-    "./remark": "./src/markdown/remark.mjs",
-    "./mcp": "./src/mcp/index.mjs",
+    "./preprocess": {
+      "types": "./types/core/preprocess/preprocessor.d.mts",
+      "default": "./src/core/preprocess/preprocessor.mjs"
+    },
+    "./registry": {
+      "types": "./types/core/registry.d.mts",
+      "default": "./src/core/registry.mjs"
+    },
+    "./markdown": {
+      "types": "./types/markdown/index.d.mts",
+      "default": "./src/markdown/index.mjs"
+    },
+    "./markdown-it": {
+      "types": "./types/markdown/markdown_it.d.mts",
+      "default": "./src/markdown/markdown_it.mjs"
+    },
+    "./remark": {
+      "types": "./types/markdown/remark.d.mts",
+      "default": "./src/markdown/remark.mjs"
+    },
+    "./mcp": {
+      "types": "./types/mcp/index.d.mts",
+      "default": "./src/mcp/index.mjs"
+    },
     "./graph-data.schema.json": "./docs/graph-data.schema.json",
     "./package.json": "./package.json"
   },

@@ -108,8 +108,16 @@ const escapeHtml = (text) =>
   );
 
 /**
- * markdown-it plugin.
- * @param {any} md markdown-it instance.
+ * The part of a markdown-it instance the plugin uses. Named here so that the
+ * types need neither markdown-it nor `@types/markdown-it`.
+ * @typedef {object} MarkdownItLike
+ * @property {{ rules: object }} renderer
+ * @property {(src: string, env: any) => unknown[]} parse
+ */
+
+/**
+ * markdown-it plugin. Use as `md.use(excaliplantPlugin, options)`.
+ * @param {MarkdownItLike} md markdown-it instance.
  * @param {MarkdownItOptions} [opts] Render options (`theme`, `clean`, `seed`, `width`, `limits`, …),
  *   `cache` (shared `createCache()` result), `onRendered(hash)`, `shareFont` (default true: only the
  *   first diagram of a render embeds Excalifont) and `budget`.
@@ -140,8 +148,9 @@ export default function excaliplantPlugin(md, opts = {}) {
   };
   states.set(md, state);
 
-  const fallback = md.renderer.rules.fence;
-  md.renderer.rules.fence = (
+  const rules = /** @type {Record<string, any>} */ (md.renderer.rules);
+  const fallback = rules.fence;
+  rules.fence = (
     /** @type {any[]} */ tokens,
     /** @type {number} */ idx,
     /** @type {any} */ options,
@@ -175,7 +184,7 @@ export default function excaliplantPlugin(md, opts = {}) {
 /**
  * Render every PlantUML block of `markdown` into the plugin's cache so that
  * a following synchronous `md.render(markdown)` is complete.
- * @param {any} md markdown-it instance with {@link excaliplantPlugin} installed.
+ * @param {MarkdownItLike} md markdown-it instance with {@link excaliplantPlugin} installed.
  * @param {string} markdown
  * @param {object} [env] Environment passed to `md.parse` (not retained).
  * @returns {Promise<import("./render.mjs").BlockResult[]>} One result per block, in document order.

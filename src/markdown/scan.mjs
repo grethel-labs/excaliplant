@@ -360,7 +360,7 @@ function scanRegion(lines, from, hash) {
 }
 
 /**
- * Find fenced PlantUML code blocks (` ``` ` or `~~~` fences with the language
+ * Find fenced PlantUML code blocks (backtick or tilde fences with the language
  * `plantuml`, `puml` or `uml`, case-insensitive).
  *
  * Follows CommonMark fence rules: up to three spaces of indentation, closing
