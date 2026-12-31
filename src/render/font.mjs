@@ -1,10 +1,13 @@
 /**
- * Access to the bundled Excalifont files (Node only).
+ * Access to the bundled Excalifont files (Node only). Browser bundles use
+ * `font_browser.mjs` instead, selected through the `#font` import in
+ * `package.json`.
  * @module render/font
  */
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { embeddedFaceCss } from "./font_face.mjs";
 
 const WOFF2 = fileURLToPath(
   new URL("../../assets/fonts/Excalifont-Regular.woff2", import.meta.url),
@@ -22,9 +25,6 @@ let faceCss = null;
  * @returns {string}
  */
 export function excalifontFaceCss() {
-  if (faceCss === null) {
-    const b64 = readFileSync(WOFF2).toString("base64");
-    faceCss = `@font-face{font-family:"Excalifont";src:url(data:font/woff2;base64,${b64}) format("woff2");}`;
-  }
+  if (faceCss === null) faceCss = embeddedFaceCss(readFileSync(WOFF2).toString("base64"));
   return faceCss;
 }

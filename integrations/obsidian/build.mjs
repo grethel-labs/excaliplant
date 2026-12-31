@@ -7,8 +7,9 @@
  * Used by `npm run build` here and by `scripts/build-obsidian.mjs`. The bundle
  * targets the browser (Obsidian desktop and mobile): Node built-ins are not
  * marked external, so a Node-only import fails the build instead of crashing
- * the plugin on a phone. The few Node-only spots in `src/` are replaced by the
- * files in `shims/` (see `docs/obsidian.md`); `src/` itself is not modified.
+ * the plugin on a phone. The font and PNG modules resolve to their browser
+ * variants through the package `imports`; the few other Node-only spots in
+ * `src/` are replaced by the files in `shims/` (see `docs/obsidian.md`).
  * @module integrations/obsidian/build
  */
 
@@ -55,25 +56,15 @@ export async function loadEsbuild() {
   }
 }
 
-/** esbuild plugin that swaps the Node-only modules of `src/` for browser shims. */
+/** esbuild plugin that swaps `node:crypto` and `node:module` for browser shims. */
 function nodeShims() {
   const shim = (/** @type {string} */ name) => path.join(here, "shims", name);
-  const target = (/** @type {string} */ name) => path.join(repoRoot, "src", "render", name);
-  /** @type {(args: import("esbuild").OnResolveArgs, name: string) => boolean} */
-  const isTarget = (args, name) =>
-    args.path.startsWith(".") && path.resolve(args.resolveDir, args.path) === target(name);
   return {
     name: "excaliplant-node-shims",
     /** @param {import("esbuild").PluginBuild} build */
     setup(build) {
       build.onResolve({ filter: /^node:crypto$|^crypto$/ }, () => ({ path: shim("crypto.js") }));
       build.onResolve({ filter: /^node:module$|^module$/ }, () => ({ path: shim("module.js") }));
-      build.onResolve({ filter: /\/font\.mjs$/ }, (args) =>
-        isTarget(args, "font.mjs") ? { path: shim("font.js") } : undefined,
-      );
-      build.onResolve({ filter: /\/png\.mjs$/ }, (args) =>
-        isTarget(args, "png.mjs") ? { path: shim("png.js") } : undefined,
-      );
     },
   };
 }
@@ -101,7 +92,6 @@ export async function bundle(options = {}) {
     target: "es2021",
     external: EXTERNALS,
     banner: { js: BANNER },
-    loader: { ".woff2": "base64" },
     legalComments: "none",
     minify: options.minify !== false,
     sourcemap: false,

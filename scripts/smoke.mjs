@@ -4,6 +4,7 @@
 
 import { render, renderPlantUml } from "@grethel-labs/excaliplant";
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const result = await render("@startuml\nAlice -> Bob : hello\n@enduml");
@@ -12,6 +13,24 @@ const svg = await result.toSvg();
 if (!svg.startsWith("<svg")) throw new Error("SVG output missing");
 const png = await result.toPng({ width: 200 });
 if (png.readUInt32BE(0) !== 0x89504e47) throw new Error("PNG output missing");
+const pkgDir = createRequire(import.meta.url)
+  .resolve("@grethel-labs/excaliplant/package.json")
+  .replace(/package\.json$/, "");
+for (const f of ["font_browser", "font_data.generated", "font_face", "png_browser"]) {
+  if (!existsSync(`${pkgDir}src/render/${f}.mjs`)) throw new Error(`browser file ${f} missing`);
+}
+// A host that sets the browser condition in Node keeps working PNG output.
+const viaBrowser = execFileSync(
+  process.execPath,
+  [
+    "--conditions=browser",
+    "--input-type=module",
+    "-e",
+    'import{render}from"@grethel-labs/excaliplant";const r=await render("A -> B");process.stdout.write(String((await r.toPng({width:100})).length))',
+  ],
+  { encoding: "utf8" },
+);
+if (!(Number(viaBrowser) > 100)) throw new Error("PNG broken under --conditions=browser");
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 

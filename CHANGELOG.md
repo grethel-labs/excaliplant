@@ -8,6 +8,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- Bundle the package for the browser with Vite, esbuild, webpack or Rollup without plugins: the `browser` condition embeds the font and makes `toPng()` reject with `PNG_UNAVAILABLE`; `toSvg({ fontUrl })` loads the font from your own URL.
 - Set a target width-to-height ratio for graph layouts with the `aspectRatio` API option or the `--aspect-ratio` CLI flag.
 - Configure a hook with `click-mode:button` to run an action on every activation with a momentary pressed style.
 - Add plain-text `@tooltip` bindings for diagram elements, connections and labels, with native tooltips in the Playground.

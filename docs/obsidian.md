@@ -96,15 +96,16 @@ Excalidraw version. The `.excalidraw` file is the safer exchange format.
 and the Markdown plugins use) with esbuild for the browser: `platform: "browser"`,
 CommonJS, `obsidian`, `electron`, `@codemirror/*` and `@lezer/*` external. Node
 built-ins are deliberately **not** external, so any Node-only import fails the
-build instead of crashing the plugin on a phone. Four spots of `src/` are Node-only
-and are swapped in the bundle only (`src/` itself is unchanged):
+build instead of crashing the plugin on a phone. The font and PNG modules need no
+replacement: the package `imports` (`#font`, `#png`) resolve to their browser
+variants under the `browser` condition (see "Bundling for the browser" in the [README](../README.md)).
+Two spots of `src/` are still Node-only and are swapped in the bundle only
+(`src/` itself is unchanged):
 
 | Module                                                  | Replacement (`integrations/obsidian/shims/`)                                    |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `node:crypto` (SHA-256 of cache keys)                   | `crypto.js`: synchronous FIPS 180-4 SHA-256, tested to match Node byte for byte |
 | `node:module` (`createRequire` for the package version) | `module.js`: answers with the version given to the build                        |
-| `src/render/font.mjs` (reads the woff2)                 | `font.js`: the woff2 is embedded as base64                                      |
-| `src/render/png.mjs` (native resvg)                     | `png.js`: stub; PNG export uses the browser canvas instead                      |
 
 Result: `main.js` has no `require` other than `obsidian` and runs without
 `process`, `Buffer` or `fs`, which `test/obsidian-build.test.mjs` verifies by

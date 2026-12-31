@@ -9,7 +9,8 @@
  */
 
 import rough from "roughjs";
-import { excalifontFaceCss } from "./font.mjs";
+import { excalifontFaceCss } from "#font";
+import { urlFaceCss } from "./font_face.mjs";
 import { ASCENDER, DESCENDER, UNITS_PER_EM } from "../layout/font_metrics.mjs";
 
 const generator = /** @type {any} */ (rough).generator();
@@ -34,6 +35,7 @@ function isHookName(value) {
  * @property {number} [padding] Whitespace around the drawing (default 24).
  * @property {string} [background] Background colour (default: document background).
  * @property {boolean} [embedFont] Inline Excalifont as a data URL (default true).
+ * @property {string} [fontUrl] Load Excalifont from this URL instead of embedding it (ignored when `embedFont` is false). `https:`, `http:`, `blob:`, `data:font/` or a relative URL; anything else throws `INVALID_FONT_URL`.
  * @property {boolean} [interactive] Include hook states and full hover hit regions for an inline SVG host (default false).
  */
 
@@ -93,7 +95,13 @@ export function excalidrawToSvg(doc, options = {}) {
   out.push(
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">`,
   );
-  const css = options.embedFont === false ? "" : excalifontFaceCss();
+  const css =
+    options.embedFont === false
+      ? ""
+      : options.fontUrl === undefined
+        ? excalifontFaceCss()
+        : // `&` starts a character reference inside <style> in SVG/HTML markup.
+          urlFaceCss(options.fontUrl).replaceAll("&", "&amp;");
   out.push(
     `<defs><style>${css}text{font-family:Excalifont,"Segoe UI Emoji",sans-serif;white-space:pre;}</style></defs>`,
   );
