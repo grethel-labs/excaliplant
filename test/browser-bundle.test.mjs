@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import vm from "node:vm";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import * as esbuild from "esbuild";
 import { checkFontUrl } from "../src/render/font_face.mjs";
 import { excalidrawToSvg } from "../src/render/svg.mjs";
@@ -221,7 +221,7 @@ test(
 );
 
 test("a Node host that sets the browser condition keeps PNG output", () => {
-  const script = `import { render } from ${JSON.stringify(path.join(root, "src/index.mjs"))};
+  const script = `import { render } from ${JSON.stringify(pathToFileURL(path.join(root, "src/index.mjs")).href)};
     const r = await render("A -> B");
     process.stdout.write(String((await r.toPng({ width: 100 })).length));`;
   for (const flags of [["--conditions=browser"], ["--conditions=browser", "--conditions=node"]]) {
