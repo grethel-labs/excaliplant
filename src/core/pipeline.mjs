@@ -48,6 +48,22 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  */
 
 /**
+ * The stages that follow parsing.
+ * @typedef {Pick<import("./registry.mjs").DiagramModule, "kind" | "layout" | "draw">} StructuredModule
+ */
+
+/**
+ * A parsed block, ready for layout.
+ * @typedef {object} ParsedBlock
+ * @property {StructuredModule} module
+ * @property {any} model
+ * @property {import("./registry.mjs").ModuleContext} ctx
+ * @property {import("../syntax/hooks.mjs").Hook[]} hooks
+ * @property {import("../syntax/hooks.mjs").Tooltip[]} tooltips
+ * @property {number} pages
+ */
+
+/**
  * Parse a block into a model without layout.
  * @param {import("./source.mjs").SourceBlock} block
  * @param {import("./registry.mjs").DiagramRegistry} registry
@@ -106,6 +122,51 @@ export function parseBlock(block, registry, options = {}) {
       code: "UNSUPPORTED_DIAGRAM",
     });
 
+  const ctx = createContext(options, {
+    diagnostics,
+    limits,
+    pragmas,
+    start: block.type,
+    ppTheme,
+  });
+
+  const model = module.parse(page, ctx);
+  applySkin(ctx.theme, model.meta.skin);
+  return { module, model, ctx, hooks, tooltips, pages: pages.length };
+}
+
+/**
+ * Parse input that is not PlantUML text. The caller supplies a builder that
+ * turns its data into a model; everything after this step (layout, drawing,
+ * hooks, tooltips, the document) is shared with {@link renderBlock}.
+ * @param {StructuredModule} module Layout and draw stages for the model.
+ * @param {(ctx: import("./registry.mjs").ModuleContext) => { model: { meta: import("../syntax/commons.mjs").DiagramMeta }, hooks?: import("../syntax/hooks.mjs").Hook[], tooltips?: import("../syntax/hooks.mjs").Tooltip[] }} build
+ * @param {RenderOptions} [options]
+ * @returns {ParsedBlock}
+ */
+export function parseStructured(module, build, options = {}) {
+  checkAspectRatio(options);
+  const limits = resolveLimits(options.limits);
+  const diagnostics = new Diagnostics({ strict: options.strict });
+  const ctx = createContext(options, {
+    diagnostics,
+    limits,
+    pragmas: new Map(),
+    start: module.kind,
+    ppTheme: null,
+  });
+  const { model, hooks = [], tooltips = [] } = build(ctx);
+  applySkin(ctx.theme, model.meta.skin);
+  return { module, model, ctx, hooks, tooltips, pages: 1 };
+}
+
+/**
+ * Resolve limits, diagnostics and theme into the context handed to a module.
+ * @param {RenderOptions} options
+ * @param {{ diagnostics: Diagnostics, limits: import("./limits.mjs").Limits, pragmas: Map<string, string>, start: string, ppTheme: string | null }} parts
+ * @returns {import("./registry.mjs").ModuleContext}
+ */
+function createContext(options, { diagnostics, limits, pragmas, start, ppTheme }) {
   const themeName = options.theme ?? mapPlantUmlTheme(ppTheme) ?? "sketch";
   const theme = createTheme(themeName, {
     sketch: options.sketch,
@@ -113,18 +174,21 @@ export function parseBlock(block, registry, options = {}) {
     edgeRoughness: options.edgeRoughness,
     colors: options.themeColors,
   });
-  /** @type {import("./registry.mjs").ModuleContext} */
-  const ctx = {
+  return {
     diagnostics,
     limits,
     theme,
     pragmas,
-    start: block.type,
+    start,
     layoutCache: options.layoutCache !== false,
   };
-  const model = module.parse(page, ctx);
-  applySkin(theme, model.meta.skin);
-  return { module, model, ctx, hooks, tooltips, pages: pages.length };
+}
+
+/** @param {RenderOptions} options */
+function checkAspectRatio({ aspectRatio }) {
+  if (aspectRatio !== undefined && (!Number.isFinite(aspectRatio) || aspectRatio <= 0)) {
+    throw new RangeError("aspectRatio must be a positive finite number");
+  }
 }
 
 /**
@@ -136,11 +200,21 @@ export function parseBlock(block, registry, options = {}) {
  * @returns {Promise<BlockOutput>}
  */
 export async function renderBlock(block, registry, options = {}, index = 0) {
+  checkAspectRatio(options);
+  return renderParsed(parseBlock(block, registry, options), options, index);
+}
+
+/**
+ * Lay out, draw and package a parsed model. Shared by PlantUML blocks and
+ * structured input.
+ * @param {ParsedBlock} parsed
+ * @param {RenderOptions} [options]
+ * @param {number} [index] Block index (part of the seed).
+ * @returns {Promise<BlockOutput>}
+ */
+export async function renderParsed(parsed, options = {}, index = 0) {
   const { aspectRatio } = options;
-  if (aspectRatio !== undefined && (!Number.isFinite(aspectRatio) || aspectRatio <= 0)) {
-    throw new RangeError("aspectRatio must be a positive finite number");
-  }
-  const { module, model, ctx, hooks, tooltips, pages } = parseBlock(block, registry, options);
+  const { module, model, ctx, hooks, tooltips, pages } = parsed;
   const layoutContext = aspectRatio === undefined ? ctx : { ...ctx, aspectRatio };
   const laid = await module.layout(model, layoutContext);
   // Without the kind: one more line can change what an automatic detection picks.
