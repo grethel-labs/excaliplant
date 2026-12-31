@@ -290,10 +290,14 @@ export function highlightPath(svg, path, options) {
 
   /** @param {Event} event */
   function focus(event) {
-    focused =
+    const next = nameOf(
       event.type === "focusin"
-        ? nameOf(event.target)
-        : nameOf(/** @type {FocusEvent} */ (event).relatedTarget);
+        ? event.composedPath()[0]
+        : /** @type {FocusEvent} */ (event).relatedTarget,
+    );
+    // Focus elsewhere in the page changes nothing here.
+    if (next === focused) return;
+    focused = next;
     syncReveal();
   }
 
@@ -821,8 +825,11 @@ export function highlightPath(svg, path, options) {
   svg.addEventListener("excaliplant:update", refresh);
   svg.addEventListener("pointerover", pointer);
   svg.addEventListener("pointerout", pointer);
-  svg.addEventListener("focusin", focus);
-  svg.addEventListener("focusout", focus);
+  // Not on the SVG: Chrome makes an SVG element with a focus listener a tab stop.
+  const root = svg.getRootNode();
+  const focusRoot = root instanceof view.ShadowRoot ? root : page;
+  focusRoot.addEventListener("focusin", focus);
+  focusRoot.addEventListener("focusout", focus);
   motion?.addEventListener?.("change", refresh);
   // Hooks show and hide their variants with `display`, and `setStatus()` the
   // symbols of the scene. It also adds its own.
@@ -851,8 +858,8 @@ export function highlightPath(svg, path, options) {
     svg.removeEventListener("excaliplant:update", refresh);
     svg.removeEventListener("pointerover", pointer);
     svg.removeEventListener("pointerout", pointer);
-    svg.removeEventListener("focusin", focus);
-    svg.removeEventListener("focusout", focus);
+    focusRoot.removeEventListener("focusin", focus);
+    focusRoot.removeEventListener("focusout", focus);
     motion?.removeEventListener?.("change", refresh);
     watcher.disconnect();
     sizes?.disconnect();
