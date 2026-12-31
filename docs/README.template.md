@@ -293,6 +293,21 @@ Each targeted Excalidraw element includes the hook metadata and resolved styles
 in `customData.excaliplantHook` for hosts that embed their own viewer. SVG image
 embedding and PNG provide a static preview.
 
+### Live updates
+
+`mountDiagram()` adds a diagram to a page, binds its hooks and later replaces only what changed. Selection, hover, focus and listeners stay on elements that still exist.
+
+```js
+import { render } from "@grethel-labs/excaliplant";
+import { mountDiagram } from "@grethel-labs/excaliplant/live";
+
+const diagram = mountDiagram(container, await render(source));
+await diagram.update(render(changedSource));
+// Call diagram.destroy() when the diagram is no longer needed.
+```
+
+See [live updates](docs/live.md) for the update event, overlapping updates and `diffScenes()`.
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element

@@ -11,11 +11,12 @@ Start with the [element hook specification](../../../docs/hooks.md) or
 `render()`, `toSvg({ interactive: true })` and the browser helpers. Compare the
 observed behavior with the last released contract before documenting a change.
 
-| Contract area                                                  | Owning code                                                                                                                             |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Preamble, selectors, property names, diagnostics               | [hook parser](../../../src/syntax/hooks.mjs), [style parsing](../../../src/syntax/skin.mjs), [pipeline](../../../src/core/pipeline.mjs) |
-| Grouping, scene fields, theme defaults                         | [Canvas](../../../src/draw/canvas.mjs), [base theme](../../../src/draw/themes/base.json)                                                |
-| Visual states, pointer and keyboard events, listener lifecycle | [SVG renderer](../../../src/render/svg.mjs), [browser helpers](../../../src/browser/hooks.mjs)                                          |
+| Contract area                                                            | Owning code                                                                                                                             |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Preamble, selectors, property names, diagnostics                         | [hook parser](../../../src/syntax/hooks.mjs), [style parsing](../../../src/syntax/skin.mjs), [pipeline](../../../src/core/pipeline.mjs) |
+| Grouping, scene fields, theme defaults                                   | [Canvas](../../../src/draw/canvas.mjs), [base theme](../../../src/draw/themes/base.json)                                                |
+| Visual states, pointer and keyboard events, listener lifecycle           | [SVG renderer](../../../src/render/svg.mjs), [browser helpers](../../../src/browser/hooks.mjs)                                          |
+| Mounting, live updates, the update event ([docs](../../../docs/live.md)) | [live module](../../../src/browser/live.mjs), [live tests](../../../test/live.test.mjs)                                                 |
 
 Update the affected spec sections, schema and README example in the same change
 as observable behavior. Use `id`, `classes` and the exported event payload in
