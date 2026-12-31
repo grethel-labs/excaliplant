@@ -42,6 +42,17 @@ const NAMED = new Map(Object.entries({
   strategy:"f8e7c0",technology:"c9ffc9",
 }));
 
+/** PlantUML palette names in {@link NAMED} that are not CSS colour names. */
+const PALETTE = new Set([
+  "application",
+  "business",
+  "implementation",
+  "motivation",
+  "physical",
+  "strategy",
+  "technology",
+]);
+
 /** Colour value used to request "no colour". */
 export const TRANSPARENT = "transparent";
 
@@ -64,6 +75,21 @@ export function parseColor(input) {
   if (/^[0-9a-f]{3}$/i.test(s)) return `#${[...lower].map((c) => c + c).join("")}`;
   if (/^[0-9a-f]{6}$/i.test(s) || /^[0-9a-f]{8}$/i.test(s)) return `#${lower}`;
   return null;
+}
+
+/**
+ * Parse a colour in the strict form of structured input: a CSS colour name,
+ * `transparent`, or `#rgb`, `#rrggbb` or `#rrggbbaa`. Unlike {@link parseColor}
+ * it accepts no gradients, bare hex digits, `none` or PlantUML palette names.
+ * @param {unknown} input
+ * @returns {string | null} Normalised colour or null.
+ */
+export function parseStrictColor(input) {
+  if (typeof input !== "string") return null;
+  if (!/^(?:#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})|[a-z]+)$/i.test(input)) return null;
+  const lower = input.toLowerCase();
+  if (lower === "transparent" || lower.startsWith("#")) return parseColor(lower);
+  return NAMED.has(lower) && !PALETTE.has(lower) ? parseColor(lower) : null;
 }
 
 /**

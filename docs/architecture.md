@@ -21,6 +21,8 @@ rendered _from_ the Excalidraw scene, so all three outputs always agree.
 | Draw       | module + `src/draw/`                        | Shapes and text on the `Canvas`; chrome (title, legend, …) is added by `decorate`.                                                                       |
 | Render     | `src/render/`                               | Excalidraw document, SVG via roughjs with the element seeds, PNG via resvg.                                                                              |
 
+[Graph data](graph-data.md) (`renderGraph`) joins the pipeline after Parse. `src/diagrams/graph/data.mjs` checks the data and builds the same graph model, hooks and tooltips that parsing produces; `renderParsed` in `src/core/pipeline.mjs` then runs Theme, Layout, Draw and Render for both inputs.
+
 ## Diagram modules
 
 ```js

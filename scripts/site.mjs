@@ -92,6 +92,11 @@ export async function buildSite(out) {
     path.join(ROOT, "docs", "assets", "social-card.png"),
     path.join(brand, "social-card.png"),
   );
+  // The $id of the graph data schema points here.
+  copyFileSync(
+    path.join(ROOT, "docs", "graph-data.schema.json"),
+    path.join(out, "graph-data.schema.json"),
+  );
   const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"));
   const version = await publishedVersion(pkg.name);
   const commit = commitId();

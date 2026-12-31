@@ -65,8 +65,12 @@ export function sizeGraph(model, theme, sizeNode) {
     sizeNode?.(node, node.data.textStyle?.fontSize);
     const style = roleStyle(theme, node.role, node.data.textStyle);
     const fs = style.fontSize;
+    // Structured input (`renderGraph`) shows its text as written.
+    const literal = node.data.literal === true;
     // Internal marker stereotypes (bundled stdlib shims) are never displayed.
-    const shown = node.stereotypes.filter((s) => !/^(c4|c4boundary)$/i.test(s));
+    const shown = literal
+      ? node.stereotypes
+      : node.stereotypes.filter((s) => !/^(c4|c4boundary)$/i.test(s));
     const stereo = !hideStereo && shown.length ? shown.map((s) => `«${s}»`).join(" ") : "";
     if (node.data.fixed) {
       node.width = node.data.fixed[0];
@@ -84,9 +88,10 @@ export function sizeGraph(model, theme, sizeNode) {
     if (node.container) {
       /** @type {RichLayout[]} */
       const blocks = [];
-      if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75 }));
-      if (node.label) blocks.push(layoutText(node.label, { fontSize: fs, bold: true }));
-      if (node.description) blocks.push(layoutText(node.description, { fontSize: fs * 0.8 }));
+      if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
+      if (node.label) blocks.push(layoutText(node.label, { fontSize: fs, bold: true, literal }));
+      if (node.description)
+        blocks.push(layoutText(node.description, { fontSize: fs * 0.8, literal }));
       const textH = blocks.reduce((s, b) => s + b.height, 0);
       const textW = Math.max(0, ...blocks.map((b) => b.width));
       const isPackage = node.shape === "package" || node.shape === "folder";
@@ -112,18 +117,24 @@ export function sizeGraph(model, theme, sizeNode) {
     /** @type {RichLayout[]} */
     const blocks = [];
     const isNote = node.shape === "note";
-    if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75 }));
+    if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
     if (node.label)
       blocks.push(
         layoutText(node.label, {
           fontSize: isNote ? fs * 0.875 : fs,
           align: isNote ? "left" : "center",
           maxWidth: isNote ? 320 : 360,
+          literal,
         }),
       );
     if (node.description)
       blocks.push(
-        layoutText(node.description, { fontSize: fs * 0.8, align: "center", maxWidth: 360 }),
+        layoutText(node.description, {
+          fontSize: fs * 0.8,
+          align: "center",
+          maxWidth: 360,
+          literal,
+        }),
       );
     const textW = Math.max(0, ...blocks.map((b) => b.width));
     const textH = blocks.reduce((s, b) => s + b.height, 0) + Math.max(0, blocks.length - 1) * 4;
@@ -448,7 +459,11 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
       /** @type {any[]} */
       const labels = [];
       if (e.label) {
-        const laid = layoutText(e.label, { fontSize: fs * 0.8, maxWidth: 220 });
+        const laid = layoutText(e.label, {
+          fontSize: fs * 0.8,
+          maxWidth: 220,
+          literal: e.data.literal === true,
+        });
         e.data.labelLayout = laid;
         labels.push({
           id: `${e.id}_l`,
@@ -462,7 +477,7 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
         ["toLabel", e.toLabel],
       ])) {
         if (!text) continue;
-        const laid = layoutText(text, { fontSize: fs * 0.75 });
+        const laid = layoutText(text, { fontSize: fs * 0.75, literal: e.data.literal === true });
         e.data[`${which}Layout`] = laid;
         const atSource = (which === "fromLabel") !== reverse;
         labels.push({

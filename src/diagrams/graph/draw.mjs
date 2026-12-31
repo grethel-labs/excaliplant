@@ -105,7 +105,10 @@ export function drawGraph(model, canvas) {
     const { element, token } = identities.edges.get(v.edge.id);
     canvas.withElement(
       element,
-      () => drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt),
+      () =>
+        canvas.withHookAlias(v.edge.data.hookAlias, () =>
+          drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt),
+        ),
       token,
     );
   }
@@ -127,7 +130,8 @@ export function nodeStyle(node, theme) {
     text: c.text ?? node.data.textStyle?.text,
     fontSize: node.data.textStyle?.fontSize,
     strokeStyle: c.strokeStyle,
-    fillStyle: node.stereotypes.includes("c4") ? "solid" : undefined,
+    // Graph data shows every stereotype and uses none as a marker.
+    fillStyle: !node.data.literal && node.stereotypes.includes("c4") ? "solid" : undefined,
     strokeWidth: c.strokeWidth,
   });
 }

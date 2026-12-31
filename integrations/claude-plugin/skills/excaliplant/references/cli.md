@@ -17,6 +17,7 @@ Usage:
   excaliplant [input.puml] [-o output] [options]
   excaliplant --project <dir> [files relative to dir] [-o output] [options]
   cat diagram.puml | excaliplant -f svg > diagram.svg
+  excaliplant --graph-data [graph.json] [-o output] [options]   (graph data in JSON, see docs/graph-data.md)
   excaliplant markdown <file.md> [-i | -o out.md] [--mode inline|file]   (see: excaliplant markdown --help)
   excaliplant skills install --tool <claude|codex|gemini|opencode|cursor|copilot|all>   (see: excaliplant skills list)
   excaliplant mcp [--http <port>]   (MCP server on stdio; same as excaliplant-mcp)
@@ -34,6 +35,8 @@ Options:
       --seed <value>        Seed for stroke wobble and element ids
       --page <n>            Page of a newpage document (0-based)
       --all                 Render every @start…@end block
+      --graph-data          Read the input as graph data (JSON) instead of PlantUML; see docs/graph-data.md.
+                            Not @startjson, which draws a JSON document as tables
       --project <dir>       Discover entry diagrams and resolve includes within this directory
       --include-dir <dir>   Allow !include of files below <dir>
   -D, --define NAME=value   Predefine a preprocessor variable (repeatable)
@@ -57,6 +60,14 @@ The first `@start…@end` block is rendered. `--all` renders every block and `--
 
 ```sh
 npx -y @grethel-labs/excaliplant blocks.puml --all -o out-{n}.svg
+```
+
+## Graph data
+
+`--graph-data` reads JSON that describes nodes, groups and edges instead of PlantUML. Labels are shown as written. It is not `@startjson`, which draws a JSON document as tables. The format is in `docs/graph-data.md` of the package repository.
+
+```sh
+npx -y @grethel-labs/excaliplant --graph-data network.json -o network.svg
 ```
 
 ## Projects

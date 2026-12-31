@@ -150,6 +150,7 @@ reference backdrop. Text pairs require 4.5:1 and graphic pairs require 3:1.
 | ----------------------------------------- | ----------------------------------------------------------------- |
 | `render(source, options?)`                | Render the first (or `options.block`) diagram → `RenderResult`    |
 | `renderAll(source, options?)`             | Render every `@start…@end` block                                  |
+| `renderGraph(data, options?)`             | Render a graph from JSON data → `RenderResult`                    |
 | `parse(source, options?)`                 | Parse without layout → `{ kind, model, diagnostics }`             |
 | `detectKind(source)`                      | Detected diagram kind                                             |
 | `listDiagramTypes()`                      | Supported kinds and their start keywords                          |
@@ -176,6 +177,30 @@ const svg = await result.toSvg({ fontUrl: "/assets/Excalifont-Regular.woff2" });
 ```
 
 Rollup needs `@rollup/plugin-node-resolve` with `browser: true` (and `@rollup/plugin-commonjs` for ELK), like for any package with a `browser` condition. Node keeps reading the font from disk and `toPng()` keeps working there, also when a host sets the `browser` condition in Node (the `node` condition is listed first). Jest with jsdom sets only `browser`: add `"node"` to `testEnvironmentOptions.customExportConditions` if tests need `toPng()`.
+
+### Graph data
+
+Applications that hold their systems as data can skip PlantUML.
+`renderGraph(data, options?)` draws nodes, groups and edges from a plain object
+with the layout of every graph diagram. Labels are shown as written, hooks and
+tooltips are supported, and invalid data fails with the JSON path of the
+problem. The format is described in [Graph data](docs/graph-data.md) and the
+[JSON Schema](docs/graph-data.schema.json). It is not `@startjson`.
+
+```js
+const result = await renderGraph({
+  version: 1,
+  nodes: [
+    { id: "web", label: "Web", shape: "component" },
+    { id: "db", label: "Database", shape: "database" },
+  ],
+  edges: [{ from: "web", to: "db", endHead: "arrow" }],
+});
+```
+
+```sh
+npx excaliplant --graph-data network.json -o network.svg
+```
 
 ### Target aspect ratio
 
@@ -334,6 +359,7 @@ excaliplant [input.puml] [-o output] [options]
       --seed <value>        Seed for stroke wobble and element ids
       --page <n>            Page of a newpage document
       --all                 Render every block ("{n}" in -o is the block number)
+      --graph-data          Read the input as graph data (JSON), not PlantUML
       --project <dir>       Find and render entry diagrams in a PlantUML project
       --include-dir <dir>   Allow !include of files below <dir>
   -D, --define NAME=value   Predefine a preprocessor variable

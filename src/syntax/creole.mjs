@@ -122,6 +122,20 @@ export function parseCreole(text) {
 }
 
 /**
+ * Rich text for a label that is shown exactly as written: every line becomes
+ * one unstyled run, so markup characters, tags, lists, rules and tables are
+ * ordinary text.
+ * @param {string} text
+ * @returns {RichText}
+ * @public
+ */
+export function literalCreole(text) {
+  return {
+    blocks: text.split("\n").map((line) => ({ kind: "line", runs: [{ text: line }] })),
+  };
+}
+
+/**
  * @param {string} line
  * @returns {{ header: boolean, cells: Run[][] }}
  */
