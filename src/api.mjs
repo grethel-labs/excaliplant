@@ -73,7 +73,7 @@ export class RenderResult {
   /**
    * Render as PNG.
    * @param {import("./render/png.mjs").PngOptions & Omit<import("./render/svg.mjs").SvgOptions, "interactive">} [options]
-   * @returns {Promise<Buffer>}
+   * @returns {Promise<import("./render/png.mjs").PngData>}
    */
   async toPng(options = {}) {
     const { svgToPng } = await import("#png");
@@ -212,7 +212,7 @@ export function listDiagramTypes(registry = defaultRegistry) {
  * `.toSvg()` / `.toPng()` helpers.
  * @param {string} source
  * @param {ApiOptions} [options]
- * @returns {Promise<import("./render/excalidraw.mjs").ExcalidrawDocument> & { toSvg: (o?: import("./render/svg.mjs").SvgOptions) => Promise<string>, toPng: (o?: import("./render/png.mjs").PngOptions) => Promise<Buffer> }}
+ * @returns {Promise<import("./render/excalidraw.mjs").ExcalidrawDocument> & { toSvg: (o?: import("./render/svg.mjs").SvgOptions) => Promise<string>, toPng: (o?: import("./render/png.mjs").PngOptions) => Promise<import("./render/png.mjs").PngData> }}
  * @public
  */
 export function renderPlantUml(source, options = {}) {
