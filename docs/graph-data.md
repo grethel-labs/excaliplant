@@ -82,6 +82,8 @@ Every optional field may be `null`, which means the same as leaving it out.
 | `colors`      | `fill`, `stroke` and `text`. See below.                                                              |
 | `line`        | `solid` (default), `dashed` or `dotted`.                                                             |
 | `lineWidth`   | Width of the outline, above 0 and at most 20.                                                        |
+| `status`      | `{ "state": "ok", "text": "…" }`, see [status and badges](status.md).                                |
+| `badges`      | Up to 4 short texts, see [status and badges](status.md).                                             |
 
 A colour is a colour name such as `red`, `transparent`, or `#rgb`, `#rrggbb` or
 `#rrggbbaa`. Nothing else is a colour: `red-ish`, `red/blue`, `rgb(...)` and

@@ -831,3 +831,41 @@ test("fontUrl cannot leave the CSS string, the style element or the url token", 
     assert.throws(() => excalidrawToSvg({ elements: [] }, { fontUrl: value }), /fontUrl/);
   }
 });
+
+test("status text, badges and scene marks cannot inject markup into the SVG", async () => {
+  const payload = '"><script>alert(1)</script><g onload="alert(2)';
+  const result = await render(
+    `@startuml\n@status alias:a error ${JSON.stringify(payload)}\n@badge alias:a ${JSON.stringify(payload.slice(0, 24))}\nrectangle A as a\n@enduml`,
+    { theme: "plain", liveStatus: true },
+  );
+  const doc = result.toJSON();
+  // A hostile document: marks and slots written by hand.
+  for (const el of doc.elements) {
+    if (el.customData?.excaliplantStatusSlot)
+      el.customData.excaliplantStatusSlot.colors = `red" onload="alert(3)`;
+    if (el.customData?.excaliplantMark)
+      el.customData.excaliplantMark.state = `ok" onload="alert(4)`;
+  }
+  const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+  assert.doesNotMatch(svg, /<script|onload="/);
+  assert.doesNotMatch(svg, /data-excaliplant-status-slot|data-excaliplant-status="/);
+  const clean = await result.toSvg({ interactive: true, embedFont: false });
+  assert.doesNotMatch(clean, /<script|onload="/);
+  assert.match(clean, /aria-label="Status: error\. &quot;&gt;&lt;script&gt;/);
+});
+
+test("status directives and data use null-prototype safe targets", async () => {
+  for (const target of ["__proto__", "constructor", "toString"]) {
+    const result = await render(
+      `@startuml\n@status alias:${target} ok\n@badge alias:${target} "1"\nrectangle A as a\n@enduml`,
+      { theme: "plain" },
+    );
+    assert.equal(result.diagnostics.length, 2, target);
+  }
+  const result = await renderGraph(
+    { version: 1, nodes: [{ id: "__proto__", status: { state: "ok" }, badges: ["1"] }] },
+    { theme: "plain", strict: true },
+  );
+  assert.ok(result.excalidraw.elements.some((e) => e.customData?.excaliplantMark));
+  assert.equal({}.state, undefined);
+});
