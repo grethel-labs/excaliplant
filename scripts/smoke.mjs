@@ -37,6 +37,8 @@ if (diffScenes(result, result).changed.length || typeof mountDiagram !== "functi
 const { findPath, highlightPath } = await import("@grethel-labs/excaliplant/path");
 if (typeof highlightPath !== "function" || findPath(result, "x", "y") !== null)
   throw new Error("path entry broken");
+const { enableConnect } = await import("@grethel-labs/excaliplant/connect");
+if (typeof enableConnect !== "function") throw new Error("connect entry broken");
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 

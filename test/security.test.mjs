@@ -950,3 +950,86 @@ test("findPath and the path check cope with hostile IDs and scenes", async () =>
     TypeError,
   );
 });
+
+test(
+  "enableConnect takes hostile IDs and colours as data",
+  {
+    skip:
+      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1"
+        ? false
+        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 to run it",
+  },
+  async (t) => {
+    const esbuild = await import("esbuild");
+    const { fileURLToPath } = await import("node:url");
+    const { chromium } = await import("playwright-core");
+    const bundle = await esbuild.build({
+      entryPoints: [fileURLToPath(new URL("../src/browser/connect.mjs", import.meta.url))],
+      bundle: true,
+      format: "iife",
+      globalName: "kit",
+      write: false,
+      logLevel: "silent",
+    });
+    const args = ["--no-sandbox"];
+    const browser = process.env.SITE_SMOKE_BROWSER
+      ? await chromium.launch({ executablePath: process.env.SITE_SMOKE_BROWSER, args })
+      : await chromium.launch({ channel: "chrome", args }).catch(() => chromium.launch({ args }));
+    t.after(() => browser.close());
+
+    const ids = [
+      "__proto__",
+      "constructor",
+      'a"]',
+      "<img src=x onerror=window.pwned=1>",
+      "toString",
+    ];
+    const result = await renderGraph({ version: 1, nodes: ids.map((id) => ({ id })) });
+    const svg = await result.toSvg({ interactive: true, embedFont: false });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setContent(`<body>${svg}</body>`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const out = await page.evaluate((ids) => {
+      const svg = document.querySelector("svg");
+      svg.setAttribute("data-excaliplant-path-colors", 'path=url(//x),#ffffff,"onload=');
+      const events = [];
+      const asked = [];
+      svg.addEventListener("excaliplant:connect", (e) => events.push(e.detail));
+      window.kit.enableConnect(svg, {
+        canConnect: (from, to) => (asked.push(to), true),
+      });
+      const node = (id) =>
+        [...svg.querySelectorAll("[data-excaliplant-key]")].find(
+          (el) => el.getAttribute("data-excaliplant-key") === id,
+        );
+      const click = (id) => node(id).dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      for (let i = 1; i < ids.length; i++) {
+        click(ids[0]);
+        click(ids[i]);
+      }
+      click(ids[0]);
+      return {
+        events,
+        asked: new Set(asked).size,
+        pwned: window.pwned,
+        images: document.querySelectorAll("img, image").length,
+        stroke: svg
+          .querySelector('[data-excaliplant-connect-mark="source"] rect:last-of-type')
+          .getAttribute("stroke"),
+        polluted: {}.kind ?? null,
+      };
+    }, ids);
+    assert.deepEqual(
+      out.events,
+      ids.slice(1).map((to) => ({ from: ids[0], to })),
+    );
+    assert.equal(out.asked, ids.length - 1);
+    assert.equal(out.pwned, undefined);
+    assert.equal(out.images, 0);
+    assert.equal(out.stroke, "darkorange");
+    assert.equal(out.polluted, null);
+    assert.deepEqual(errors, []);
+  },
+);
