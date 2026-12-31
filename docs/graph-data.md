@@ -57,6 +57,10 @@ const svg = await result.toSvg({ interactive: true });
 npx excaliplant --graph-data network.json -o network.svg
 ```
 
+When the data changes, pass the `layout` of the last result to keep the picture
+[stable](../README.md#stable-layout):
+`renderGraph(data, { previousLayout: result.layout })`.
+
 ## Format
 
 The top level has `version` (always `1`) and `nodes`. `edges`, `title` and

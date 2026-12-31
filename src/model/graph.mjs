@@ -164,6 +164,12 @@ export class GraphModel {
     /** Layout width/height after layout. */
     this.width = 0;
     this.height = 0;
+    /**
+     * Scene position of the layout's 0,0 when a layout keeps that of an earlier
+     * render. Otherwise the drawing starts at 0,0 of the scene.
+     * @type {{ x: number, y: number } | null}
+     */
+    this.origin = null;
   }
 
   /**

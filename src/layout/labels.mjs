@@ -109,8 +109,15 @@ export class Obstacles {
       if (ignore !== null && o.owner === ignore) continue;
       c += overlapArea(box, o.box) * o.weight;
     }
+    const [right, bottom] = [box.x + box.w, box.y + box.h];
     for (const s of this.segments) {
-      const inside = segmentInBox(s.a, s.b, box);
+      const { a, b } = s;
+      // Most lines are far away. This only skips what segmentInBox would find to be 0.
+      if (a[0] < box.x && b[0] < box.x) continue;
+      if (a[0] > right && b[0] > right) continue;
+      if (a[1] < box.y && b[1] < box.y) continue;
+      if (a[1] > bottom && b[1] > bottom) continue;
+      const inside = segmentInBox(a, b, box);
       if (inside > 0)
         c += inside * (box.h + 6) * s.weight * (s.owner !== null && s.owner === ignore ? 0.6 : 1);
     }

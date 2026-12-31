@@ -9,9 +9,11 @@ import { layoutText } from "../../layout/measure.mjs";
 import { shape as shapeDef } from "../../draw/shapes.mjs";
 import { roleStyle } from "../../draw/theme.mjs";
 import { explicitSkinText } from "../../syntax/skin.mjs";
-import { tidyRoutes } from "./route.mjs";
+import { GROUP_PADDING, groupMinimum, groupTop, tidyRoutes } from "./route.mjs";
 import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
+import { arrangeGraph } from "./arrange.mjs";
+import { readLayout } from "../../model/layout_snapshot.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
@@ -296,21 +298,100 @@ function classGeometry(node, fs, stereo, hide) {
  * @property {(node: GraphNode, explicitFontSize: number | undefined) => void} [sizeNode] Set custom geometry before ELK.
  */
 
+/** Default distance of nodes beside and after each other. */
+const NODE_SPACING = 44;
+const LAYER_SPACING = 64;
+
 /**
- * Lay out a sized graph with ELK and write positions back into the model.
+ * Per-render layout settings.
+ * @typedef {object} LayoutRuntime
+ * @property {boolean} [layoutCache]
+ * @property {number} [aspectRatio]
+ * @property {unknown} [previousLayout] Snapshot of an earlier render whose positions stay.
+ * @property {import("../../core/diagnostics.mjs").Diagnostics} [diagnostics]
+ */
+
+/**
+ * Size a graph, lay it out and write positions and routes into the model.
  * @param {GraphModel} model
  * @param {import("../../draw/theme.mjs").Theme} theme
  * @param {GraphLayoutOptions} [options]
- * @param {{ layoutCache?: boolean, aspectRatio?: number }} [runtime] Per-render layout settings.
+ * @param {LayoutRuntime} [runtime]
  * @returns {Promise<GraphModel>}
  */
 export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
+  sizeEdges(model, theme);
+  if (runtime.previousLayout !== undefined && runtime.previousLayout !== null) {
+    const problem = await keepLayout(model, options, runtime);
+    if (!problem) return model;
+    runtime.diagnostics?.warn(`previousLayout was not used: ${problem}`);
+    model.origin = null;
+    for (const e of model.edges) {
+      e.points = [];
+      e.labelBox = e.fromLabelBox = e.toLabelBox = null;
+    }
+  }
+  await elkLayout(model, options, runtime);
+  return model;
+}
+
+/**
+ * Keep the positions of an earlier render and fit in what is new.
+ * @param {GraphModel} model
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ * @returns {Promise<string | null>} Why that is not possible, or null.
+ */
+async function keepLayout(model, options, runtime) {
+  const { problem, origin, nodes, routes } = readLayout(runtime.previousLayout, model);
+  if (problem) return problem;
+  const failure = await arrangeGraph(model, {
+    nodes,
+    routes,
+    nodeSpacing: options.nodeSpacing ?? NODE_SPACING,
+    layerSpacing: options.layerSpacing ?? LAYER_SPACING,
+    layoutPart: async (partNodes, edges) => {
+      const { direction, meta } = model;
+      await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {
+        layoutCache: runtime.layoutCache,
+      });
+    },
+  });
+  if (!failure) model.origin = origin;
+  return failure;
+}
+
+/**
+ * Measure the edge labels and find the edges that point against the flow.
+ * @param {GraphModel} model
+ * @param {import("../../draw/theme.mjs").Theme} theme
+ */
+function sizeEdges(model, theme) {
+  const fs = theme.fontSize;
+  const lr = model.direction === "LR";
+  for (const e of model.edges) {
+    const literal = e.data.literal === true;
+    const small = { fontSize: fs * 0.75, literal };
+    e.data.reversed = (!lr && e.direction === "up") || (lr && e.direction === "left");
+    if (e.label)
+      e.data.labelLayout = layoutText(e.label, { fontSize: fs * 0.8, maxWidth: 220, literal });
+    if (e.fromLabel) e.data.fromLabelLayout = layoutText(e.fromLabel, small);
+    if (e.toLabel) e.data.toLabelLayout = layoutText(e.toLabel, small);
+  }
+}
+
+/**
+ * Lay out a sized graph, or a part of one, with ELK.
+ * @param {GraphModel} model For a part: some nodes with the edges between them.
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ */
+async function elkLayout(model, options, runtime) {
   const lr = model.direction === "LR";
   const linetype = (model.meta.skin.get("linetype") ?? "").toLowerCase();
   const routing = options.routing ?? (linetype === "polyline" ? "POLYLINE" : "ORTHOGONAL");
   const visible = [...model.nodes.values()].filter((n) => !n.removed);
-  const fs = theme.fontSize;
 
   // Decision diamonds and fork/join bars get side-fixed ports: flow enters on
   // the top (left in LR), the first branch leaves at the bottom, further
@@ -383,8 +464,8 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   }
 
   const spacing = {
-    "elk.spacing.nodeNode": String(options.nodeSpacing ?? 44),
-    "elk.layered.spacing.nodeNodeBetweenLayers": String(options.layerSpacing ?? 64),
+    "elk.spacing.nodeNode": String(options.nodeSpacing ?? NODE_SPACING),
+    "elk.layered.spacing.nodeNodeBetweenLayers": String(options.layerSpacing ?? LAYER_SPACING),
     "elk.spacing.edgeNode": "32",
     "elk.spacing.edgeEdge": "14",
     "elk.spacing.edgeLabel": "4",
@@ -397,17 +478,17 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   const toElk = (n) => {
     const kids = n.children.filter((c) => !c.removed);
     if (n.container) {
-      const geo = /** @type {ContainerGeo} */ (n.data.geo);
-      const top = geo.headerHeight + 10;
+      const pad = GROUP_PADDING;
+      const [minWidth, minHeight] = groupMinimum(n);
       return {
         id: n.id,
         layoutOptions: {
-          "elk.padding": `[top=${top},left=20,bottom=20,right=20]`,
+          "elk.padding": `[top=${groupTop(n)},left=${pad},bottom=${pad},right=${pad}]`,
           // Spacing options are not inherited by compound nodes; repeat them so
           // edges inside containers keep room for a full arrowhead.
           ...spacing,
           "elk.nodeSize.constraints": "MINIMUM_SIZE",
-          "elk.nodeSize.minimum": `(${Math.max(geo.minWidth, 100)}, ${top + 40})`,
+          "elk.nodeSize.minimum": `(${minWidth}, ${minHeight})`,
         },
         children: kids.map(toElk),
       };
@@ -454,17 +535,11 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   const edges = model.edges
     .filter((e) => model.nodes.has(e.from) && model.nodes.has(e.to))
     .map((e) => {
-      const reverse = (!lr && e.direction === "up") || (lr && e.direction === "left");
-      e.data.reversed = reverse;
+      const reverse = e.data.reversed;
       /** @type {any[]} */
       const labels = [];
       if (e.label) {
-        const laid = layoutText(e.label, {
-          fontSize: fs * 0.8,
-          maxWidth: 220,
-          literal: e.data.literal === true,
-        });
-        e.data.labelLayout = laid;
+        const laid = e.data.labelLayout;
         labels.push({
           id: `${e.id}_l`,
           text: e.label,
@@ -477,8 +552,7 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
         ["toLabel", e.toLabel],
       ])) {
         if (!text) continue;
-        const laid = layoutText(text, { fontSize: fs * 0.75, literal: e.data.literal === true });
-        e.data[`${which}Layout`] = laid;
+        const laid = e.data[`${which}Layout`];
         const atSource = (which === "fromLabel") !== reverse;
         labels.push({
           id: `${e.id}_${which}`,
@@ -525,7 +599,7 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
       "elk.layered.thoroughness": "10",
       "elk.padding": "[top=0,left=0,bottom=0,right=0]",
     },
-    children: visible.filter((n) => !n.parent).map(toElk),
+    children: visible.filter((n) => !n.parent || !model.nodes.has(n.parent.id)).map(toElk),
     edges,
   };
 
@@ -546,7 +620,6 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
     }
   }
   packing.apply();
-  return model;
 }
 
 /**

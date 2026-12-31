@@ -23,6 +23,23 @@ import { segmentInBox } from "../../layout/labels.mjs";
 /** Length the last segment needs so the arrowhead keeps its full size. */
 export const HEAD_ROOM = 30;
 const MARGIN = 6;
+/** Space between the outline of a group and its content. */
+export const GROUP_PADDING = 20;
+
+/**
+ * Space between the top of a group and its content.
+ * @param {GraphNode} group
+ */
+export const groupTop = (group) => group.data.geo.headerHeight + 10;
+
+/**
+ * Smallest width and height of a group.
+ * @param {GraphNode} group
+ * @returns {[number, number]}
+ */
+export function groupMinimum(group) {
+  return [Math.max(group.data.geo.minWidth, 100), groupTop(group) + 40];
+}
 
 /**
  * Width of the tab of a package / folder container.
@@ -141,7 +158,7 @@ function onBorder(node, p, axis) {
  * @param {number} axis
  * @returns {[number, number]}
  */
-function slideRange(node, axis) {
+export function slideRange(node, axis) {
   const icon = iconBox(node);
   if (icon) {
     const [pos, size] = axis === 0 ? [icon.x, icon.w] : [icon.y, icon.h];
@@ -385,8 +402,8 @@ function clearTitles(ctx) {
     options.sort((p, q) => p.score - q.score || p.idx - q.idx);
     const best = options[0];
     for (const [e, pts] of best.results) e.points = pts;
-    const rel = boxes[best.idx];
-    c.data.titleBox = rel;
+    c.data.title = best.idx;
+    c.data.titleBox = boxes[best.idx];
   }
 }
 

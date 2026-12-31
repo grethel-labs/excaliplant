@@ -556,6 +556,131 @@ test("graph data: labels are never parsed as PlantUML, and texts and sizes are b
   );
 });
 
+test("layout snapshots: anything invalid leads to a new layout with one short diagnostic", async () => {
+  const source = `@startuml
+component constructor
+package P {
+  component __proto__
+  component b
+}
+constructor --> __proto__ : calls
+b --> b
+@enduml`;
+  const options = { kind: "component" };
+  const fresh = await render(source, options);
+  const stored = JSON.stringify(fresh.layout);
+  const kept = await render(source, { ...options, previousLayout: JSON.parse(stored) });
+  assert.deepEqual(kept.diagnostics, []);
+  assert.deepEqual(kept.excalidraw, fresh.excalidraw, "prototype names are ordinary IDs");
+
+  /** @type {[string, (layout: any) => any][]} */
+  const cases = [
+    ["text", () => "layout"],
+    ["a list", () => [fresh.layout]],
+    ["true", () => true],
+    ["nothing", () => ({})],
+    ["inherited fields", (l) => Object.create(l)],
+    ["a long version", (l) => ({ ...l, version: "9".repeat(1e6) })],
+    ["no tables", (l) => ({ ...l, nodes: null })],
+    ["a list of nodes", (l) => ({ ...l, nodes: Object.values(l.nodes) })],
+    ["text as origin", (l) => ({ ...l, origin: { x: "0", y: 0 } })],
+    ["infinite origin", (l) => ({ ...l, origin: { x: Infinity, y: 0 } })],
+    ["NaN", (l) => ((l.nodes.b.x = NaN), l)],
+    ["a huge number", (l) => ((l.nodes.b.y = 1e300), l)],
+    ["a negative size", (l) => ((l.nodes.b.width = -1), l)],
+    ["an object as number", (l) => ((l.nodes.b.x = { valueOf: () => 1 }), l)],
+    ["a node without content", (l) => ((l.nodes.constructor = null), l)],
+    ["a parent that is no ID", (l) => ((l.nodes.b.parent = {}), l)],
+    ["a group in itself", (l) => ((l.groups.P.parent = "P"), l)],
+    ["no route", (l) => ((l.edges["b->b#1"].points = []), l)],
+    ["an endless route", (l) => ((l.edges["b->b#1"].points = Array(1e6).fill([0, 0])), l)],
+    ["a route with holes", (l) => ((l.edges["b->b#1"].points = Array(5)), l)],
+    ["points in space", (l) => ((l.edges["b->b#1"].points[0] = [0, 0, 0]), l)],
+    ["a list as label", (l) => ((l.edges["constructor->__proto__#1"].label = [0, 0]), l)],
+    ["a label nowhere", (l) => ((l.edges["constructor->__proto__#1"].label.x = null), l)],
+    [
+      "a label with less than no size",
+      (l) => ((l.edges["constructor->__proto__#1"].label.height = -9), l),
+    ],
+    ["an endless title", (l) => ((l.groups.P.titleWidth = Infinity), l)],
+  ];
+  for (const [name, change] of cases) {
+    const previousLayout = change(JSON.parse(stored));
+    const result = await render(source, { ...options, previousLayout });
+    assert.equal(result.diagnostics.length, 1, name);
+    assert.match(result.diagnostics[0].message, /^previousLayout was not used: /, name);
+    assert.ok(result.diagnostics[0].message.length < 200, name);
+    assert.deepEqual(result.excalidraw, fresh.excalidraw, name);
+    assert.deepEqual(result.layout, fresh.layout, name);
+  }
+  assert.equal(Object.prototype.x, undefined);
+});
+
+test("layout snapshots: unknown entries cost nothing, and the snapshot is only read", async () => {
+  const source = "@startuml\nclass A\nclass B\nA --> B : uses\n@enduml";
+  const fresh = await render(source);
+  const layout = structuredClone(fresh.layout);
+  for (let i = 0; i < 1e5; i++) layout.nodes[`unknown${i}`] = { x: NaN, y: "<script>" };
+  layout.edges["A->B#2"] = null;
+  const freeze = (/** @type {any} */ value) => {
+    if (value && typeof value === "object") Object.values(Object.freeze(value)).forEach(freeze);
+    return value;
+  };
+  const result = await render(source, { previousLayout: freeze(layout) });
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.excalidraw, fresh.excalidraw);
+  assert.deepEqual(result.layout, fresh.layout, "unknown entries are not passed on");
+});
+
+test("layout snapshots: misleading geometry stays within the work limit", async () => {
+  const count = 300;
+  const nodes = Array.from({ length: count }, (_, i) => `component "Service ${i}" as s${i}`);
+  const edges = Array.from({ length: count - 1 }, (_, i) => `s${i >> 1} --> s${i + 1}`);
+  const source = ["@startuml", ...nodes, ...edges, "@enduml"].join("\n");
+  const options = { kind: "component" };
+  const { layout } = await render(source, options);
+  /** @type {[string, (layout: any) => void][]} */
+  const cases = [
+    ["all in one place", (l) => Object.values(l.nodes).forEach((n) => (n.x = n.y = 0))],
+    ["no sizes", (l) => Object.values(l.nodes).forEach((n) => (n.width = n.height = 0))],
+    ["far apart", (l) => Object.values(l.nodes).forEach((n, i) => (n.x = (i % 2) * 1e6))],
+    [
+      "routes elsewhere",
+      (l) =>
+        Object.values(l.edges).forEach(
+          (e) =>
+            (e.points = [
+              [0, 0],
+              [1, 1],
+            ]),
+        ),
+    ],
+    [
+      "long routes",
+      (l) =>
+        Object.values(l.edges).forEach((e) => {
+          const wild = Array.from({ length: 498 }, (_, i) => [(i % 7) * 3000, (i % 11) * 900]);
+          e.points = [e.points[0], ...wild, e.points.at(-1)];
+        }),
+    ],
+  ];
+  for (const [name, change] of cases) {
+    const previousLayout = structuredClone(layout);
+    change(previousLayout);
+    const started = Date.now();
+    const result = await render(source, { ...options, previousLayout });
+    assert.ok(Date.now() - started < 20_000, name);
+    const boxes = Object.values(result.layout.nodes);
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+        const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+        assert.ok(w < 1 || h < 1, `${name}: nodes overlap`);
+      }
+    }
+  }
+});
+
 test("mcp: tool arguments cannot name files or switch on includes", async () => {
   const { createServer } = await import("../src/mcp/index.mjs");
   const server = createServer({ executor: "inline" });

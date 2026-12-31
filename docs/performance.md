@@ -34,6 +34,15 @@ import { warmup, render } from "@grethel-labs/excaliplant";
 warmup(); // fire and forget at start-up; optionally `await warmup()`
 ```
 
+- **Known layouts skip ELK.** With [`previousLayout`](../README.md#stable-layout) ELK only runs for new nodes
+  that are connected with each other. Placing one new node, compared with a new layout (warm, cache off, one machine):
+
+| Nodes | New layout | With `previousLayout` | Whole render before | Whole render after |
+| ----- | ---------- | --------------------- | ------------------- | ------------------ |
+| 50    | 61 ms      | 2 ms                  | 63 ms               | 6 ms               |
+| 200   | 330 ms     | 5 ms                  | 360 ms              | 44 ms              |
+| 1000  | 4.2 s      | 27 ms                 | 4.9 s               | 0.8 s              |
+
 ## Numbers
 
 Node 22, 2 cores, Linux, a noisy shared machine; medians of 7 runs (each in a fresh process), measured on a
