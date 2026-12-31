@@ -1453,6 +1453,27 @@ test("a host that pans on mouse or pointer presses leaves nodes alone", inBrowse
   assert.ok(await at("a"));
 });
 
+test("cleanup keeps the focus on a node until it leaves", inBrowser, async (t) => {
+  const { page, html } = await openPage(t, { enable: false });
+  const clean = await html();
+  const out = await page.evaluate(() => {
+    const focused = [];
+    const node = () => window.svg.querySelector('[data-excaliplant-key="a"][tabindex]');
+    let held;
+    for (const mode of ["enableDrag", "enableDrag", "enableConnect", "enableDrag"]) {
+      const stop = window.kit[mode](window.svg);
+      held ??= node();
+      if (!focused.length) held.focus();
+      stop();
+      focused.push([document.activeElement === held, held.getAttribute("tabindex")]);
+    }
+    held.blur();
+    return focused;
+  });
+  assert.deepEqual(out, Array(4).fill([true, "0"]));
+  unchanged(await html(), clean);
+});
+
 test("1000 nodes move smoothly", inBrowser, async (t) => {
   const nodes = [];
   const edges = [];
