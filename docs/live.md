@@ -76,11 +76,23 @@ A primitive that gets or loses a link can be drawn again as a new node. A click
 can get lost when the pressed primitive itself moves in the drawing order or gets
 a link between press and release.
 
-The scene always starts at the top left. When a diagram grows to the left or
-top, all coordinates change, so all primitives count as changed. They stay the
-same nodes and keep their state, but such an update takes longer than drawing
-the diagram again. The [performance notes](performance.md#live-updates) have
-numbers.
+Render updates of graph diagrams with the
+[layout of the last result](../README.md#stable-layout), so that the existing
+elements stay where they are and only what is new gets drawn:
+
+```js
+let result = await render(source);
+const diagram = mountDiagram(container, result);
+
+result = await render(changedSource, { previousLayout: result.layout });
+await diagram.update(result);
+```
+
+Without `previousLayout` the scene always starts at the top left. When such a
+diagram grows to the left or top, all coordinates change, so all primitives count
+as changed. They stay the same nodes and keep their state, but the update takes
+longer than drawing the diagram again. The
+[performance notes](performance.md#live-updates) have numbers.
 
 ## Overlapping updates
 

@@ -35,6 +35,7 @@ export default defineDiagram({
   parse: (lines, ctx) => model, // model.meta = createMeta()
   layout: (model, ctx) => laidOut, // may be async
   draw: (laidOut, canvas, ctx) => {},
+  snapshot: (laidOut, origin) => layout, // optional, for modules that understand previousLayout
 });
 ```
 
@@ -43,6 +44,26 @@ Families:
 - **Graph diagrams** (class, object, use case, component, deployment, state, ArchiMate, Chen, DOT, legacy activity) share `src/model/graph.mjs` and `src/diagrams/graph/` (declarations, links, notes, containers, ELK layout with hierarchy, shape drawing, edge labels).
 - **Custom engines**: sequence (column/row table), activity (structured blocks with port-based orthogonal routing and swimlanes), timing, Gantt, chronology, nwdiag, salt, railroad (EBNF/regex), math box layout, ditaa grid tracing, chart.
 - **Trees and data**: mind map / WBS (shared outline parser), files, JSON/YAML (linked tables).
+
+## Keeping a layout
+
+`layoutGraph` measures nodes and labels, then runs ELK. With `previousLayout` it
+goes another way, because ELK cannot fix coordinates:
+
+1. `src/model/layout_snapshot.mjs` writes `RenderResult.layout` and reads it
+   back. A snapshot is untrusted input: only IDs that the diagram has are looked
+   up, and one invalid value rejects it.
+2. `src/diagrams/graph/arrange.mjs` puts the known nodes back, moves apart what
+   overlaps now, and finds places for new nodes. Connected new nodes are laid out
+   by ELK on their own and placed as one block. It works from the innermost
+   groups outwards and does not depend on snapshots: callers say which nodes are
+   held where, and `exact` marks positions that nothing may change.
+3. `src/diagrams/graph/router.mjs` finds orthogonal routes for new edges and for
+   those that no longer fit.
+
+The placement counts its work instead of measuring time (`ARRANGE_LIMITS`), so
+the result does not depend on the machine. If it needs too much, or finds no
+place or route, ELK lays out the whole diagram and a diagnostic says why.
 
 ## Canvas and themes
 
