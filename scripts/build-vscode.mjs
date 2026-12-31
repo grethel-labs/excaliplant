@@ -80,36 +80,26 @@ function rootVersion() {
 
 /**
  * esbuild plugin that makes the Node-only sources bundle-safe without touching
- * them: the font is embedded instead of read from disk, the package version is
- * a constant instead of a `require("../../package.json")`, and the native PNG
- * rasteriser (resvg) is replaced by a stub, because native modules cannot be
- * shipped in a platform-independent .vsix.
+ * them: the font and PNG modules resolve to their browser variants (the font is
+ * embedded instead of read from disk, and PNG output fails with a clear error,
+ * because a native module cannot be shipped in a platform-independent .vsix),
+ * and the package version is a constant instead of a
+ * `require("../../package.json")`. The variants are the ones the `browser`
+ * condition of the package `imports` selects for browser bundlers; this bundle
+ * targets Node, so it picks them explicitly.
  * @param {string} version Version stored in the cache keys of the renderer.
  * @returns {import("esbuild").Plugin}
  */
 function excaliplantPlugin(version) {
-  const fontFile = path.join(ROOT, "src", "render", "font.mjs");
   const renderFile = path.join(ROOT, "src", "markdown", "render.mjs");
-  const woff2 = path.join(ROOT, "assets", "fonts", "Excalifont-Regular.woff2");
+  const variants = new Map([
+    ["#font", path.join(ROOT, "src", "render", "font_browser.mjs")],
+    ["#png", path.join(ROOT, "src", "render", "png_browser.mjs")],
+  ]);
   return {
     name: "excaliplant-vscode",
     setup(build) {
-      build.onLoad({ filter: /[\\/]font\.mjs$/ }, (args) => {
-        if (args.path !== fontFile) return undefined;
-        const original = readFileSync(fontFile, "utf8");
-        const face = /`(@font-face\{[^`]*)\$\{b64\}([^`]*)`/.exec(original);
-        if (!face || !original.includes("export function excalifontFaceCss")) {
-          throw new Error("src/render/font.mjs changed shape; update scripts/build-vscode.mjs");
-        }
-        const b64 = readFileSync(woff2).toString("base64");
-        return {
-          loader: "js",
-          contents:
-            `export const EXCALIFONT_TTF_PATH = "";\n` +
-            `const FACE = ${JSON.stringify(`${face[1]}${b64}${face[2]}`)};\n` +
-            `export function excalifontFaceCss() { return FACE; }\n`,
-        };
-      });
+      build.onResolve({ filter: /^#(?:font|png)$/ }, (args) => ({ path: variants.get(args.path) }));
       build.onLoad({ filter: /[\\/]render\.mjs$/ }, (args) => {
         if (args.path !== renderFile) return undefined;
         const original = readFileSync(renderFile, "utf8");
@@ -123,16 +113,6 @@ function excaliplantPlugin(version) {
           contents: original.replace(expr, `({ version: ${JSON.stringify(version)} })`),
         };
       });
-      build.onResolve({ filter: /^@resvg\/resvg-js$/ }, () => ({
-        path: "resvg-stub",
-        namespace: "excaliplant-stub",
-      }));
-      build.onLoad({ filter: /.*/, namespace: "excaliplant-stub" }, () => ({
-        loader: "js",
-        contents:
-          "export class Resvg { constructor() { throw new Error(" +
-          '"PNG output is not available in the VS Code extension"); } }\n',
-      }));
     },
   };
 }

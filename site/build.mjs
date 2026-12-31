@@ -7,8 +7,8 @@
  *   boot.js     tiny blocking script that applies the saved colour theme
  *   styles.css
  *
- * The Node-only spots of `src/` (font file, resvg) are swapped for the shims
- * the Obsidian plugin already uses (`integrations/obsidian/shims`).
+ * esbuild picks the browser variants of the font and PNG modules through the
+ * `browser` condition of the package `imports`, so no plugin is needed.
  * @module site/build
  */
 
@@ -19,30 +19,8 @@ import * as esbuild from "esbuild";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..");
-const shims = path.join(ROOT, "integrations", "obsidian", "shims");
 
 const BANNER = "/* excaliplant site: https://github.com/grethel-labs/excaliplant (MIT) */";
-
-/** Swap `src/render/font.mjs` and `png.mjs` for their browser shims. */
-function nodeShims() {
-  const target = (/** @type {string} */ name) => path.join(ROOT, "src", "render", name);
-  return {
-    name: "excaliplant-node-shims",
-    /** @param {import("esbuild").PluginBuild} build */
-    setup(build) {
-      for (const [name, shim] of [
-        ["font.mjs", "font.js"],
-        ["png.mjs", "png.js"],
-      ]) {
-        build.onResolve({ filter: new RegExp(`/${name.replace(".", "\\.")}$`) }, (args) =>
-          args.path.startsWith(".") && path.resolve(args.resolveDir, args.path) === target(name)
-            ? { path: path.join(shims, shim) }
-            : undefined,
-        );
-      }
-    },
-  };
-}
 
 /** Serve `virtual:examples` from the list passed to {@link bundleApp}. */
 function examplesModule(/** @type {object[]} */ examples) {
@@ -96,8 +74,6 @@ async function bundle(entry, extra = {}) {
  */
 export function bundleWorker(options = {}) {
   return bundle("worker.mjs", {
-    plugins: [nodeShims()],
-    loader: { ".woff2": "base64" },
     define: { __SITE_VERSION__: JSON.stringify(options.version ?? "dev") },
   });
 }

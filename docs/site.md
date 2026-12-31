@@ -54,7 +54,7 @@ _site/d/<kind>/<name>.svg | .excalidraw | .puml     (unchanged gallery URLs)
 
 ## How rendering works
 
-The library is bundled by esbuild into `worker.js` (about 1.8 MB, 575 KB gzip; ELK is most of it). It reuses the browser shims of the Obsidian plugin (`integrations/obsidian/shims`) for the font file and the native PNG rasteriser; `src/` is not modified.
+The library is bundled by esbuild into `worker.js` (about 1.8 MB, 575 KB gzip; ELK is most of it). The package's `browser` condition picks the font that is embedded in the bundle and a PNG module that throws, so no plugin or shim is needed; `src/` is not modified.
 
 - Rendering happens in a **Web Worker**, so ELK never blocks the page. On start the worker lays out a tiny graph diagram as a warm-up; the page shows "Loading engine…" until the first result.
 - Edits are **debounced** (150 ms). Each request has a number; results that arrive for an older request are dropped, and the worker skips the output of requests that were already superseded.
