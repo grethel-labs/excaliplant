@@ -171,6 +171,8 @@ function layerFor(svg, state, slot) {
   if (!state.layer?.isConnected) {
     const layer = svg.ownerDocument.createElementNS(SVG_NS, "g");
     layer.setAttribute("data-excaliplant-live-status-layer", "");
+    // The symbols are only to look at: hover and clicks reach the node below.
+    layer.setAttribute("pointer-events", "none");
     svg.append(layer);
     state.layer = layer;
   }
