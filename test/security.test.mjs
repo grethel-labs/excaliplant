@@ -323,6 +323,7 @@ test("repeating long names cannot multiply the output", async () => {
   for (const [kind, source] of [
     ["class", table("n".repeat(15_000), 3000)],
     ["class", table("&".repeat(19_000), 2600)],
+    ["class", table("&".repeat(15_000), 150)],
     ["component", `@startuml\ncomponent zz\n[${quotes}] --> [${quotes}]\n${note}\n@enduml`],
   ])
     await assert.rejects(render(source, { kind }), LimitError);
