@@ -11,10 +11,12 @@
   },
   "imports": {
     "#font": {
+      "node": "./src/render/font.mjs",
       "browser": "./src/render/font_browser.mjs",
       "default": "./src/render/font.mjs"
     },
     "#png": {
+      "node": "./src/render/png.mjs",
       "browser": "./src/render/png_browser.mjs",
       "default": "./src/render/png.mjs"
     }
@@ -30,6 +32,7 @@
     },
     "./png": {
       "types": "./types/render/png.d.mts",
+      "node": "./src/render/png.mjs",
       "browser": "./src/render/png_browser.mjs",
       "default": "./src/render/png.mjs"
     },

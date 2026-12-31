@@ -175,7 +175,7 @@ const result = await render(source);
 const svg = await result.toSvg({ fontUrl: "/assets/Excalifont-Regular.woff2" });
 ```
 
-Rollup needs `@rollup/plugin-node-resolve` with `browser: true` (and `@rollup/plugin-commonjs` for ELK), like for any package with a `browser` condition. Node keeps reading the font from disk and `toPng()` keeps working there.
+Rollup needs `@rollup/plugin-node-resolve` with `browser: true` (and `@rollup/plugin-commonjs` for ELK), like for any package with a `browser` condition. Node keeps reading the font from disk and `toPng()` keeps working there, also when a host sets the `browser` condition in Node (the `node` condition is listed first). Jest with jsdom sets only `browser`: add `"node"` to `testEnvironmentOptions.customExportConditions` if tests need `toPng()`.
 
 ### Target aspect ratio
 

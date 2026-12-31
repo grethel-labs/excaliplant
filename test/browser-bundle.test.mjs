@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
@@ -133,6 +134,26 @@ test("package.json selects the browser variants for font and PNG", () => {
   assert.ok(manifest.files.includes("src/"));
 });
 
+const AMPERSAND_URLS = [
+  "https://cdn.test/f.woff2?a=1&b=2",
+  "/f.woff2&#34;&#41;&#125;text&#123;fill:red&#125;",
+];
+
+test("fontUrl is escaped for the markup: a character reference cannot break out of the CSS", async () => {
+  const result = await render(CLASS_DIAGRAM);
+  for (const url of AMPERSAND_URLS) {
+    const svg = await result.toSvg({ fontUrl: url });
+    const style = /<style>(.*?)<\/style>/s.exec(svg)[1];
+    // Every `&` in the markup starts the reference `&amp;`, so it decodes to the URL as given.
+    assert.doesNotMatch(style, /&(?!amp;)/);
+    assert.ok(style.includes(`url("${url.replaceAll("&", "&amp;")}")`), url);
+    assert.ok(!svg.includes(`${url}"`), "raw URL is not in the markup");
+  }
+  // The ordinary URL keeps PNG output working (resvg parses the SVG as XML).
+  const png = await result.toPng({ width: 200, fontUrl: AMPERSAND_URLS[0] });
+  assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
+});
+
 const runBrowser =
   process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || Boolean(process.env.SITE_SMOKE_BROWSER);
 
@@ -170,5 +191,58 @@ test(
       await page.evaluate(() => [...document.fonts].map((f) => f.status).join()),
       "loaded",
     );
+
+    // Character references are decoded before CSS sees the style: parse as a browser does.
+    const result = await render(CLASS_DIAGRAM);
+    for (const url of AMPERSAND_URLS) {
+      const svg = await result.toSvg({ fontUrl: url });
+      const checked = await page.evaluate((markup) => {
+        const rules = (style) => [...style.sheet.cssRules].map((r) => r.cssText);
+        const doc = new DOMParser().parseFromString(markup, "image/svg+xml");
+        const host = document.createElement("div");
+        host.innerHTML = markup;
+        document.body.append(host);
+        const inline = host.querySelector("style");
+        const out = {
+          parseError: doc.querySelector("parsererror") !== null,
+          standalone: doc.querySelector("style").textContent,
+          inlineRules: rules(inline),
+        };
+        host.remove();
+        return out;
+      }, svg);
+      assert.equal(checked.parseError, false, url);
+      assert.ok(checked.standalone.includes(`url("${url}")`), "decoded to the URL as given");
+      assert.equal(checked.inlineRules.length, 2, `font-face and text rule only: ${url}`);
+      assert.match(checked.inlineRules[0], /^@font-face/);
+      assert.doesNotMatch(checked.inlineRules[1], /fill/);
+    }
   },
 );
+
+test("a Node host that sets the browser condition keeps PNG output", () => {
+  const script = `import { render } from ${JSON.stringify(path.join(root, "src/index.mjs"))};
+    const r = await render("A -> B");
+    process.stdout.write(String((await r.toPng({ width: 100 })).length));`;
+  for (const flags of [["--conditions=browser"], ["--conditions=browser", "--conditions=node"]]) {
+    const out = spawnSync(process.execPath, [...flags, "--input-type=module", "-e", script], {
+      encoding: "utf8",
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.ok(Number(out.stdout) > 100);
+  }
+  // Same through the package name, i.e. the `exports` map for ./png.
+  const dir = makeConsumer(
+    `import { svgToPng } from "@grethel-labs/excaliplant/png";
+     process.stdout.write(String(svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>').length));`,
+  );
+  try {
+    const out = spawnSync(process.execPath, ["--conditions=browser", path.join(dir, "main.mjs")], {
+      encoding: "utf8",
+    });
+    assert.equal(out.status, 0, out.stderr);
+    assert.ok(Number(out.stdout) > 20);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

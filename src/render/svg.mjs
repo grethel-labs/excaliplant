@@ -100,7 +100,8 @@ export function excalidrawToSvg(doc, options = {}) {
       ? ""
       : options.fontUrl === undefined
         ? excalifontFaceCss()
-        : urlFaceCss(options.fontUrl);
+        : // `&` starts a character reference inside <style> in SVG/HTML markup.
+          urlFaceCss(options.fontUrl).replaceAll("&", "&amp;");
   out.push(
     `<defs><style>${css}text{font-family:Excalifont,"Segoe UI Emoji",sans-serif;white-space:pre;}</style></defs>`,
   );

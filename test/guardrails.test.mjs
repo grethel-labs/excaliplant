@@ -29,7 +29,7 @@ const renderPackages = new Map([
   ["src/api.mjs", new Set(["#png"])],
 ]);
 // Package `imports` entries that pick the Node or the browser variant of a file.
-// Each needs a `browser` and a `default` target, both explicit .mjs files.
+// Each lists `node` before `browser` (so hosts that set both conditions in Node keep the Node variant) and has a `default`, all explicit .mjs files.
 const variantImports = new Map([
   ["#font", ["src/render/font_browser.mjs", "src/render/font.mjs"]],
   ["#png", ["src/render/png_browser.mjs", "src/render/png.mjs"]],
@@ -248,9 +248,10 @@ test("browser variants are selected by package imports and stay free of Node bui
   for (const [name, [browser, node]] of variantImports) {
     assert.deepEqual(
       manifest.imports[name],
-      { browser: `./${browser}`, default: `./${node}` },
+      { node: `./${node}`, browser: `./${browser}`, default: `./${node}` },
       name,
     );
+    assert.deepEqual(Object.keys(manifest.imports[name]), ["node", "browser", "default"]);
     assert.ok(exists(browser) && exists(node), `${name} targets exist`);
     // The browser file and everything it imports must not name a Node built-in.
     const seen = new Set();
@@ -268,8 +269,10 @@ test("browser variants are selected by package imports and stay free of Node bui
     visit(browser);
   }
   // The package exposes the same choice for the `./png` subpath.
+  assert.deepEqual(Object.keys(manifest.exports["./png"]), ["types", "node", "browser", "default"]);
   assert.deepEqual(manifest.exports["./png"], {
     types: "./types/render/png.d.mts",
+    node: "./src/render/png.mjs",
     browser: "./src/render/png_browser.mjs",
     default: "./src/render/png.mjs",
   });
