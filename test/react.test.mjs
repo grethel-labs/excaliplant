@@ -1403,6 +1403,7 @@ for (const { version, alias, skip = false } of VERSIONS) {
         for (const change of [
           { mode: "drag", dragOptions: { canMove: 5 } },
           { dragOptions: {}, statuses: new Map([["a", { state: "ok" }]]) },
+          { statuses: {} },
           { statuses: [{ state: "ok" }] },
           { statuses: {}, mode: "connect", connectOptions: { canConnect: 5 } },
           { connectOptions: {}, groupsOptions: { label: 5 } },
@@ -1419,6 +1420,7 @@ for (const { version, alias, skip = false } of VERSIONS) {
         ["dragOptions.canMove is a function"],
         ["statuses is an object with statuses by ID"],
         [],
+        ["statuses is an object with statuses by ID"],
         ["connectOptions.canConnect is a function"],
         ["groupsOptions.label is a function"],
       ]);
