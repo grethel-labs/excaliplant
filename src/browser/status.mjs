@@ -215,7 +215,7 @@ function place(svg, state, id, override, slot) {
  */
 function symbol(page, id, status, [x, y], colors) {
   const [fill, stroke, text] = [0, 1, 2].map((i) =>
-    colors?.[i] !== undefined && COLOR.test(colors[i]) ? colors[i] : "#000000",
+    colors?.[i] !== undefined && COLOR.test(colors[i]) ? colors[i] : "currentColor",
   );
   /** @type {(name: string, attributes: Record<string, string | number>) => Element} */
   const make = (name, attributes) => {
@@ -227,9 +227,9 @@ function symbol(page, id, status, [x, y], colors) {
     "data-excaliplant-live-status": status.state,
     "data-excaliplant-key": id,
     transform: `translate(${Number.isFinite(x) ? x : 0} ${Number.isFinite(y) ? y : 0})`,
-    role: "img",
     "aria-label": statusAlt({ state: status.state, text: status.text ?? undefined }),
   });
+  group.setAttribute("role", "img");
   const title = page.createElementNS(SVG_NS, "title");
   title.textContent = statusAlt({ state: status.state, text: status.text ?? undefined });
   group.append(title);
