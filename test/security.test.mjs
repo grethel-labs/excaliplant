@@ -918,6 +918,18 @@ test("positions in an imported scene are data", async () => {
       place({ x: Infinity, y: 2, fixed: true }),
       place([1, 2]),
       place(null),
+      place({ x: 1, y: 2, hidden: { corner: { x: "0", y: 0 }, positions: { a: { x: 1, y: 2 } } } }),
+      place({
+        x: 1,
+        y: 2,
+        hidden: {
+          corner: { x: 3, y: 4 },
+          positions: JSON.parse(
+            '{"__proto__":{"x":5,"y":6},"\\"><script>":{"x":7,"y":8},"\\u0000":{"x":1,"y":1},"bad":{"x":"1","y":1},"none":null}',
+          ),
+        },
+      }),
+      place({ x: 1, y: 2, hidden: { corner: { x: 3, y: 4 }, positions: "abc" } }),
     ],
   };
   const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
@@ -928,6 +940,9 @@ test("positions in an imported scene are data", async () => {
     'data-excaliplant-key="a"',
     'data-excaliplant-key="a"',
     'data-excaliplant-key="a"',
+    'data-excaliplant-key="a" data-excaliplant-position="1 2"',
+    'data-excaliplant-key="a" data-excaliplant-position="1 2" data-excaliplant-hidden-positions="[[3,4],[[&quot;__proto__&quot;,5,6],[&quot;\\&quot;&gt;&lt;script&gt;&quot;,7,8]]]"',
+    'data-excaliplant-key="a" data-excaliplant-position="1 2"',
   ]);
 });
 
@@ -1557,6 +1572,28 @@ test(
         press(id, "Enter");
       }
       stop();
+      // Positions of hidden elements that are none, and names that are only names.
+      const hidden = [];
+      for (const value of [
+        "",
+        "{",
+        "null",
+        "[[0,0],5]",
+        '[[0,"0"],[["x",1,1]]]',
+        '[[0,0],[["x",1e300,1],["y","1",1],[1,1,1],null]]',
+        '[[0,0],[["__proto__",1,2],["y",3,4]]]',
+      ]) {
+        node("__proto__").setAttribute("data-excaliplant-hidden-positions", value);
+        const end = window.kit.enableDrag(svg);
+        svg.addEventListener(
+          "excaliplant:move",
+          (e) => hidden.push(Object.keys(e.detail.positions)),
+          { once: true },
+        );
+        press("__proto__", "ArrowDown");
+        press("__proto__", "Enter");
+        end();
+      }
       // Places that are none.
       for (const value of ["", "1", "NaN 2", "Infinity 0", "1 2 3", "x y", "<b> 1"]) {
         for (const id of ids) node(id).setAttribute("data-excaliplant-position", value);
@@ -1564,7 +1601,8 @@ test(
         for (const id of ids) press(id, "ArrowDown");
       }
       return {
-        events,
+        events: events.slice(0, ids.length),
+        hidden,
         stroke,
         moved: svg.querySelectorAll("[data-excaliplant-drag-mark]").length,
         pwned: window.pwned,
@@ -1577,6 +1615,8 @@ test(
       ids,
     );
     for (const [id, keys, plain] of out.events) assert.ok(keys.includes(id) && plain, id);
+    const none = ["__proto__"];
+    assert.deepEqual(out.hidden, [none, none, none, none, none, none, [...none, "y"]]);
     assert.equal(out.stroke, "darkorange");
     assert.equal(out.moved, 0);
     assert.equal(out.pwned, undefined);

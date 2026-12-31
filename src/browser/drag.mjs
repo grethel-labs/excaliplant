@@ -10,6 +10,8 @@ import {
   createAnnouncer,
   createTabStops,
   isControl,
+  isStillDown,
+  mainButton,
   modified,
   ownOptions,
   reportError,
@@ -44,10 +46,16 @@ import { createVertices } from "./vertices.mjs";
  * @property {{ x: number, y: number }} previous Where it was before.
  * @property {Record<string, { x: number, y: number }>} positions Everything to
  *   store: the moved element and, for a group, the nodes and groups in it that
- *   already have a position of their own.
+ *   already have a position of their own, also those that a collapsed group hides.
  */
 
-/** @typedef {{ x: number, y: number, parent: string | null, fixed: boolean }} Place */
+/**
+ * What a collapsed group hides that has a position: where the corner of the
+ * group would be if it were expanded, and the positions by ID.
+ * @typedef {{ corner: Point, positions: [string, Point][] }} Hidden
+ */
+
+/** @typedef {{ x: number, y: number, parent: string | null, fixed: boolean, hidden: Hidden | null }} Place */
 
 /**
  * A pointer that is down on something movable. A `claimed` touch sends no click,
@@ -111,6 +119,26 @@ function checkOptions(options) {
 /** @param {number} value */
 const tidy = (value) =>
   Math.round(Math.max(-MAX_COORDINATE, Math.min(MAX_COORDINATE, value)) * 100) / 100 + 0;
+
+/** @param {unknown} v @returns {v is number} */
+const isCoordinate = (v) => typeof v === "number" && Math.abs(v) <= MAX_COORDINATE;
+
+/** @param {Element} el @returns {Hidden | null} */
+function readHidden(el) {
+  const text = el.getAttribute("data-excaliplant-hidden-positions");
+  if (text === null) return null;
+  try {
+    const [[x, y], list] = JSON.parse(text);
+    /** @type {[string, Point][]} */
+    const positions = [];
+    for (const [id, px, py] of list)
+      if (typeof id === "string" && isCoordinate(px) && isCoordinate(py))
+        positions.push([id, { x: px, y: py }]);
+    return Number.isFinite(x) && Number.isFinite(y) ? { corner: { x, y }, positions } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** @param {Point} a @param {Point} b */
 const same = (a, b) => Math.abs(a.x - b.x) < 0.005 && Math.abs(a.y - b.y) < 0.005;
@@ -211,7 +239,13 @@ export function enableDrag(svg, options) {
         .map((part) => (part ? Number(part) : NaN));
       if (!el || !Number.isFinite(x) || !Number.isFinite(y) || rest !== undefined) continue;
       const parent = el.getAttribute("data-excaliplant-parent");
-      places.set(id, { x, y, parent, fixed: el.hasAttribute("data-excaliplant-fixed") });
+      places.set(id, {
+        x,
+        y,
+        parent,
+        fixed: el.hasAttribute("data-excaliplant-fixed"),
+        hidden: readHidden(el),
+      });
       if (parent === null) continue;
       const siblings = children.get(parent);
       if (siblings) siblings.push(id);
@@ -227,7 +261,8 @@ export function enableDrag(svg, options) {
     for (const [id, vertex] of vertices) {
       if (movable.has(id)) tabStops.offer(vertex, () => nameOf(id));
       if (movableAt(id) === null) continue;
-      for (const el of [...vertex.parts, ...vertex.marks]) tabStops.add(el, "cursor", "grab");
+      for (const el of [...vertex.parts, ...vertex.marks])
+        if (!isControl(el)) tabStops.add(el, "cursor", "grab");
     }
   }
 
@@ -381,6 +416,18 @@ export function enableDrag(svg, options) {
     for (const other of inside) {
       if (pending.has(other) || places.get(other)?.fixed) moved.push([other, shownAt(other, now)]);
     }
+    for (const other of [id, ...inside]) {
+      const { x, y, fixed, hidden } = /** @type {Place} */ (places.get(other));
+      if (!hidden) continue;
+      // The corner of a group with a position stays there when it is expanded.
+      // Any other one moves as far as its node does.
+      const own = other === id || waiting.has(other) || fixed;
+      const from = own ? hidden.corner : { x, y };
+      const at = other === id ? to : shownAt(other, now);
+      for (const [name, p] of hidden.positions)
+        if (!places.has(name))
+          moved.push([name, { x: tidy(p.x + at.x - from.x), y: tidy(p.y + at.y - from.y) }]);
+    }
     // Before the listeners run: they may update the diagram at once.
     wait(id, to);
     for (const [other, at] of moved) if (other !== id && pending.has(other)) wait(other, at);
@@ -501,15 +548,13 @@ export function enableDrag(svg, options) {
   /** @param {PointerEvent} event */
   function pointermove(event) {
     if (!gesture || event.pointerId !== gesture.id || gesture.cancelled) return;
-    if (event.pointerType === "mouse" && !(event.buttons & 1)) {
-      // With another button held, the release of the first one is a pointermove.
-      if (event.button === 0) return pointerup(event);
-      // The button was released outside of the window, and nothing said so.
+    const button = mainButton(gesture, event);
+    if (button === "released") return pointerup(event);
+    if (button === "lost") {
       cancel();
       gesture = null;
       return;
     }
-    if (event.button > 0) gesture.chord = true;
     advance(gesture, event);
   }
 
@@ -555,10 +600,7 @@ export function enableDrag(svg, options) {
     // Touch also reports the capture that moves from a primitive to the SVG.
     if (event.target !== svg || !gesture || !move || event.pointerId !== gesture.id) return;
     // After a release the gesture is gone already.
-    if (gesture.cancelled) return;
-    // Chrome ends the capture when any button is released, also another one. The
-    // left one is still down then, and the window hears of all that follows.
-    if (!(gesture.chord && event.buttons & 1)) cancel();
+    if (!gesture.cancelled && !isStillDown(gesture, event)) cancel();
   }
 
   /**

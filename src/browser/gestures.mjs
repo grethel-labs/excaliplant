@@ -43,6 +43,30 @@ const CONTROL = '[data-excaliplant-mark="toggle"]';
 export const isControl = (target) =>
   !!(/** @type {Partial<Element>} */ (target)?.closest?.(CONTROL));
 
+/**
+ * What a movement of the pointer that is down says about its button. With more
+ * than one mouse button down, pressing and releasing one of them is a
+ * `pointermove` as well.
+ * @param {{ chord: boolean }} gesture Remembers another button that was pressed.
+ * @param {PointerEvent} event
+ * @returns {"down" | "released" | "lost"} "lost" was released outside of the
+ *   window, and nothing said so.
+ */
+export function mainButton(gesture, event) {
+  if (event.button > 0) gesture.chord = true;
+  if (event.pointerType !== "mouse" || event.buttons & 1) return "down";
+  return event.button === 0 ? "released" : "lost";
+}
+
+/**
+ * Whether a lost pointer capture means nothing. Chrome ends the capture when any
+ * button is released, also another one. The main one is still down then, and the
+ * window hears of all that follows.
+ * @param {{ chord: boolean }} gesture
+ * @param {PointerEvent} event
+ */
+export const isStillDown = (gesture, event) => gesture.chord && (event.buttons & 1) === 1;
+
 /** @param {MouseEvent | KeyboardEvent} event */
 export const modified = (event) => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
 

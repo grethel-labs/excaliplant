@@ -439,6 +439,31 @@ test("only the primary button and the primary pointer count", inBrowser, async (
   assert.equal((await state()).layers, 0, "a second finger does not pick");
 });
 
+test("other mouse buttons do not end a drag, and the left one drops", inBrowser, async (t) => {
+  const { page, at, state } = await openPage(t);
+  await page.evaluate(() => {
+    window.menus = 0;
+    window.clicks = 0;
+    addEventListener("contextmenu", (e) => (window.menus += e.defaultPrevented ? 0 : 1));
+    addEventListener("click", () => window.clicks++);
+  });
+  const [a, b] = [await at("a"), await at("b")];
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move((a.x + b.x) / 2, a.y + 40, { steps: 3 });
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up({ button: "right" });
+  await page.mouse.move(b.x, b.y, { steps: 3 });
+  assert.equal((await state()).preview, "valid", "it goes on");
+  await page.mouse.down({ button: "right" });
+  await page.mouse.up();
+  assert.deepEqual((await state()).events, AB, "dropped while the right button is down");
+  await page.mouse.up({ button: "right" });
+  const out = await state();
+  assert.deepEqual([out.events, out.layers], [AB, 0]);
+  assert.deepEqual(await page.evaluate(() => [window.menus, window.clicks]), [0, 0]);
+});
+
 test("a small movement is a click, and so is a drag back to the start", inBrowser, async (t) => {
   const { page, at, drag, state } = await openPage(t);
   const [a, b] = [await at("a"), await at("b")];
@@ -772,7 +797,7 @@ test("Escape while a node is pressed picks nothing on release", inBrowser, async
   assert.ok((await state()).frames.includes("source:a"), "the next click works");
 });
 
-test("a mouse chord during a drag cancels and picks nothing", inBrowser, async (t) => {
+test("a mouse chord without a movement picks nothing", inBrowser, async (t) => {
   const { page, at, state } = await openPage(t);
   const a = await at("a");
   await page.mouse.move(a.x, a.y);

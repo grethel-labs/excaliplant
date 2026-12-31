@@ -81,7 +81,8 @@ send nothing.
 
 `positions` contains the moved element. For a group it also contains the nodes
 and groups inside that already have a position of their own, because those would
-stay behind otherwise.
+stay behind otherwise. That includes what a [collapsed group](#collapsed-groups)
+hides.
 
 After the drop the element stays where it is, so nothing jumps while the host
 renders. The wait ends with the first update that draws the element somewhere
@@ -126,6 +127,29 @@ await renderGraph(data, { positions: { router: { x: 240, y: 80 } } });
   out, with a diagnostic, and so is the whole option in diagrams without a graph
   layout. An invalid `position` in graph data is an error, like any other field
   there.
+
+## Collapsed groups
+
+Positions and [collapsed groups](groups.md) work together. Pass all three options
+to every render: `collapsed`, `positions` and `previousLayout`.
+
+- Positions of elements that a collapsed group hides have no effect and give no
+  diagnostic. Keep them: they count again when the group is expanded.
+- A position of a group is the upper left corner of what is drawn, collapsed or
+  not. So the corner stays where it is when the group is expanded or collapsed.
+- Moving a collapsed group moves the hidden positions by the same way as its
+  corner. The event has the new ones in `positions`, at any depth, also if the
+  collapsed group is inside the one that is moved. After expanding, everything is
+  where it was in the group. Elements without a position come along through
+  `previousLayout`.
+- A collapsed group without a position can make way for something else. If it hides
+  elements with positions, it is expanded around those, not where it went.
+- Without `previousLayout`, and in a diagram that was never shown expanded, nobody
+  knows where the hidden positions are in the group. If the group has no position
+  of its own yet, moving it then puts them into its upper left part, with their
+  distances to each other.
+- The control of a group never starts a move, whichever of `enableGroups()` and
+  `enableDrag()` was called first.
 
 ## A picture that keeps still
 
@@ -199,8 +223,7 @@ binding.
 A pointer press on something movable is marked with `preventDefault()`. A host that
 pans the diagram by dragging should leave such events alone
 (`event.defaultPrevented`). A touch that starts there does not scroll the page. A
-touch beside it does. Controls in the drawing, such as the ones that collapse a
-group, never start a drag.
+touch beside it does.
 
 Moving and [connecting](connect.md) use the same gestures, so enable one at a
 time and call the cleanup of the other first.

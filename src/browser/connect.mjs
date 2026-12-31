@@ -11,6 +11,8 @@ import {
   createAnnouncer,
   createTabStops,
   isControl,
+  isStillDown,
+  mainButton,
   modified,
   ownOptions,
   reportError,
@@ -31,8 +33,9 @@ import { createVertices } from "./vertices.mjs";
 
 /**
  * A pointer that is down. `source` is the node or group under it, `picked` the
- * start that was chosen before. A `claimed` touch sends no click.
- * @typedef {{ id: number, type: string, x: number, y: number, source: string | null, picked: string | null, moved: boolean, dragging: boolean, cancelled: boolean, claimed: boolean }} Gesture
+ * start that was chosen before. A `claimed` touch sends no click,
+ * and in a `chord` another mouse button was pressed as well.
+ * @typedef {{ id: number, type: string, x: number, y: number, source: string | null, picked: string | null, moved: boolean, dragging: boolean, cancelled: boolean, claimed: boolean, chord: boolean }} Gesture
  */
 
 /** The property of the SVG with the cleanup of the running binding, which `destroy()` of a mounted diagram calls too. */
@@ -357,6 +360,7 @@ export function enableConnect(svg, options) {
       dragging: false,
       cancelled: false,
       claimed: false,
+      chord: false,
     };
     if (source === null) return;
     // No text selection, no dragging of links, no press of a hook.
@@ -371,8 +375,10 @@ export function enableConnect(svg, options) {
   /** The pointer that is down moves. @param {PointerEvent} event */
   function pointermove(event) {
     if (!gesture || event.pointerId !== gesture.id || gesture.cancelled) return;
-    // The button was released, and no pointerup said so.
-    if (event.pointerType === "mouse" && !(event.buttons & 1)) {
+    const button = mainButton(gesture, event);
+    if (button === "released" && gesture.dragging) return pointerup(event);
+    // Two buttons without a movement are no click.
+    if (button !== "down") {
       cancel();
       gesture = null;
       return;
@@ -444,7 +450,12 @@ export function enableConnect(svg, options) {
     // Touch also reports the capture that moves from a primitive to the SVG.
     if (event.target !== svg || !gesture?.dragging || event.pointerId !== gesture.id) return;
     // After a release the gesture is gone already.
-    if (!gesture.cancelled) cancel();
+    if (!gesture.cancelled && !isStillDown(gesture, event)) cancel();
+  }
+
+  /** A right click during a drag opens no menu, which would end it. @param {Event} event */
+  function contextmenu(event) {
+    if (gesture?.dragging && !gesture.cancelled) event.preventDefault();
   }
 
   /**
@@ -584,6 +595,7 @@ export function enableConnect(svg, options) {
     [view, "pointermove", pointermove, true],
     [view, "pointerup", pointerup, true],
     [view, "pointercancel", pointercancel, true],
+    [view, "contextmenu", contextmenu, true],
     [view, "keydown", windowKeydown, true],
     // Not in the capture phase: only the window itself, not elements that blur.
     [view, "blur", blur],

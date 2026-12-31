@@ -57,6 +57,7 @@ before(async () => {
       contents: `export * from ${file("../src/browser/live.mjs")};
         export * from ${file("../src/browser/drag.mjs")};
         export * from ${file("../src/browser/connect.mjs")};
+        export * from ${file("../src/browser/groups.mjs")};
         export * from ${file("../src/browser/hooks.mjs")};
         export * from ${file("../src/browser/path.mjs")};
         export * from ${file("../src/browser/status.mjs")};`,
@@ -122,11 +123,12 @@ async function openPage(
   };
   let layout = null;
   let last;
-  const draw = async (positions) => {
+  const draw = async (positions, collapsed) => {
     last = await renderGraph(full, {
       theme,
       ...renderOptions,
       positions,
+      ...(collapsed && { collapsed }),
       ...(layout && { previousLayout: layout }),
     });
     layout = last.layout;
@@ -992,46 +994,176 @@ test("other mouse buttons do not end a drag, and the left one drops", inBrowser,
   assert.equal(await page.evaluate(() => window.clicks), 0);
 });
 
-test("a control in a group has the press and the keys for itself", inBrowser, async (t) => {
-  const { page, events, at } = await openPage(t, { enable: false });
-  await page.evaluate(() => {
-    // Like the control that collapses a group.
-    const title = window.parts("dc")[0];
-    const { x, y } = title.getBBox();
-    const mark = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    mark.innerHTML = `<rect x="${x + 4}" y="${y + 4}" width="16" height="16"/>`;
-    for (const [name, value] of Object.entries({
-      "data-excaliplant-kind": "group",
-      "data-excaliplant-key": "dc",
-      "data-excaliplant-mark": "toggle",
-      tabindex: "0",
-    }))
-      mark.setAttribute(name, value);
-    title.parentNode.append(mark);
-    window.toggle = mark;
-    window.stop = window.kit.enableDrag(window.svg);
-    window.clicks = 0;
-    mark.addEventListener("click", () => window.clicks++);
-  });
-  const box = await page.evaluate(() => window.toggle.getBoundingClientRect().toJSON());
-  await page.mouse.click(box.x + 8, box.y + 8);
-  assert.equal(await page.evaluate(() => window.clicks), 1);
-  await page.mouse.move(box.x + 8, box.y + 8);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 60, box.y + 60, { steps: 4 });
-  await page.mouse.up();
-  await page.evaluate(() => window.toggle.focus());
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  assert.deepEqual(await events(), []);
-  // The group itself still has a tab stop, and moves with its control.
-  await page.evaluate(() => window.parts("dc")[0].focus());
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  assert.equal((await events()).length, 1);
-  const moved = await page.evaluate(() => window.toggle.getBoundingClientRect().toJSON());
-  assert.ok(Math.abs(moved.y - box.y - 10) < 0.6);
-  assert.ok(await at("dc"));
+/** A host that collapses groups and moves elements, with the features enabled in either order. */
+async function collapsible(t, { dragFirst = false, ...options } = {}) {
+  const kit = await openPage(t, { enable: false, render: { collapsible: true }, ...options });
+  await kit.page.evaluate((dragFirst) => {
+    window.toggles = [];
+    window.collapsed = new Set();
+    window.redraw = () => {
+      window.work = window.diagram.update(window.renderDoc(window.stored, [...window.collapsed]));
+      return window.work;
+    };
+    window.svg.addEventListener("excaliplant:toggle-group", ({ detail }) => {
+      window.toggles.push(`${detail.collapsed ? "-" : "+"}${detail.id}`);
+      if (detail.collapsed) window.collapsed.add(detail.id);
+      else window.collapsed.delete(detail.id);
+      window.redraw();
+    });
+    window.svg.addEventListener("excaliplant:move", ({ detail }) => {
+      window.stored = { ...window.stored, ...detail.positions };
+      window.redraw();
+    });
+    const features = [window.kit.enableGroups, window.kit.enableDrag];
+    for (const enable of dragFirst ? features.reverse() : features) enable(window.svg);
+    window.toggle = (id) =>
+      window.all(id).find((el) => el.matches('[data-excaliplant-mark="toggle"][tabindex]'));
+  }, dragFirst);
+  const control = (id) =>
+    kit.page.evaluate((id) => {
+      const { x, y, width, height } = window.toggle(id).getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2 };
+    }, id);
+  const toggles = () => kit.page.evaluate(() => window.toggles);
+  return { ...kit, control, toggles };
+}
+
+test("the control of a group has the press and the keys for itself", inBrowser, async (t) => {
+  for (const dragFirst of [false, true]) {
+    const { page, events, settle, control, toggles } = await collapsible(t, { dragFirst });
+    const c = await control("dc");
+    assert.deepEqual(
+      await page.evaluate(() => [
+        window.toggle("dc").getAttribute("cursor"),
+        window.toggle("dc").getAttribute("role"),
+      ]),
+      ["pointer", "button"],
+    );
+    // Beside the small control it reacts too.
+    for (const off of [0, 9]) {
+      await page.mouse.move(c.x - off, c.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x + 60, c.y + 60, { steps: 4 });
+      assert.equal(await page.evaluate(() => window.said() || null), null, "nothing moves");
+      await page.mouse.up();
+    }
+    assert.deepEqual([await events(), await toggles()], [[], []]);
+    await page.mouse.click(c.x, c.y);
+    await settle();
+    await page.evaluate(() => window.toggle("dc").focus());
+    for (const key of ["ArrowDown", "ArrowRight"]) await page.keyboard.press(key);
+    await page.keyboard.press("Enter");
+    await settle();
+    await page.keyboard.press(" ");
+    await settle();
+    assert.deepEqual([await events(), await toggles()], [[], ["-dc", "+dc", "-dc"]]);
+    assert.equal(await page.evaluate(() => document.activeElement === window.toggle("dc")), true);
+    // The collapsed group itself has a tab stop too, and moves with its control.
+    const before = await control("dc");
+    await page.evaluate(() =>
+      window
+        .parts("dc")
+        .find((el) => el.matches('[tabindex="0"]'))
+        .focus(),
+    );
+    await page.keyboard.press("ArrowDown");
+    const during = await control("dc");
+    near(during, { x: before.x, y: before.y + 10 }, "the control goes along");
+    await page.keyboard.press("Enter");
+    await settle();
+    assert.deepEqual(
+      (await events()).map(({ id, kind }) => [id, kind]),
+      [["dc", "group"]],
+    );
+  }
+});
+
+test("touch: the control of a group never starts a drag", inBrowser, async (t) => {
+  for (const dragFirst of [false, true]) {
+    const { page, events, settle, control, toggles } = await collapsible(t, {
+      dragFirst,
+      touch: true,
+    });
+    const touch = await touchScreen(page);
+    const c = await control("dc");
+    await touch.swipe(c, { x: c.x + 60, y: c.y + 60 });
+    assert.deepEqual([await events(), await toggles()], [[], []]);
+    await touch.tap(c);
+    await settle();
+    assert.deepEqual([await events(), await toggles()], [[], ["-dc"]]);
+  }
+});
+
+test("a collapsed group takes the positions of its content along", inBrowser, async (t) => {
+  const data = {
+    ...MAP,
+    nodes: [
+      ...MAP.nodes,
+      { id: "rack", label: "Rack", shape: "package", parent: "dc" },
+      { id: "nas", label: "NAS", parent: "rack" },
+    ],
+  };
+  const { page, corner, events, settle, control, dragBy } = await collapsible(t, { data });
+  const press = async (id) => {
+    const c = await control(id);
+    await page.mouse.click(c.x, c.y);
+    await settle();
+  };
+  const place = (id) =>
+    page.evaluate((id) => {
+      const el = window.parts(id).find((one) => one.dataset.excaliplantPosition);
+      const [x, y] = el.dataset.excaliplantPosition.split(" ").map(Number);
+      return { x, y };
+    }, id);
+  const inside = async () => {
+    const dc = await place("dc");
+    const out = [];
+    for (const id of ["web", "rack", "nas"]) {
+      const at = await place(id);
+      out.push([id, Math.round(at.x - dc.x), Math.round(at.y - dc.y)]);
+    }
+    return out;
+  };
+  for (const [id, dy] of [
+    ["web", 40],
+    ["nas", 50],
+  ]) {
+    await dragBy(id, 10, dy);
+    await settle();
+  }
+  const before = await inside();
+  // The inner group first, then the outer one with it.
+  await press("rack");
+  await press("dc");
+  // Twice, the second time before the host has drawn the first.
+  await dragBy("dc", 60, 90);
+  await dragBy("dc", 40, 60);
+  await settle();
+  const last = (await events()).at(-1);
+  assert.deepEqual(Object.keys(last.positions).sort(), ["dc", "nas", "web"]);
+  const shown = await corner("dc");
+  await press("dc");
+  await press("rack");
+  assert.deepEqual(await inside(), before);
+  const dc = await place("dc");
+  assert.deepEqual(dc, last.position);
+  assert.ok(shown);
+
+  // A visible group takes along what a collapsed one inside hides.
+  await press("rack");
+  const box = await place("rack");
+  await page.evaluate(() =>
+    window
+      .parts("dc")
+      .find((el) => el.matches('[tabindex="0"]'))
+      .focus(),
+  );
+  for (const key of ["ArrowDown", "ArrowRight", "Enter"]) await page.keyboard.press(key);
+  await settle();
+  const moved = await place("rack");
+  assert.deepEqual([moved.x - box.x, moved.y - box.y].map(Math.round), [10, 10]);
+  await press("rack");
+  assert.deepEqual(await inside(), before);
 });
 
 test("the animation of a highlighted path goes on during a drag", inBrowser, async (t) => {
