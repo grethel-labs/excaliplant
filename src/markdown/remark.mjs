@@ -38,6 +38,19 @@ import { parseInfo } from "./scan.mjs";
  */
 
 /**
+ * An mdast tree, or any other unist node. Named here so that the types need
+ * neither unified nor `@types/mdast`.
+ * @typedef {object} MdastNode
+ * @property {string} type
+ */
+
+/**
+ * The part of a vfile the transformer uses.
+ * @typedef {object} VFileLike
+ * @property {(reason: string, place?: any, origin?: string) => unknown} [message]
+ */
+
+/**
  * Collect `code` nodes in document order (iterative: tree depth is untrusted).
  * @param {any} root
  * @returns {any[]}
@@ -62,7 +75,7 @@ function collectCodeNodes(root) {
 /**
  * remark attacher. Use as `unified().use(remarkExcaliplant, options)`.
  * @param {RemarkExcaliplantOptions} [options]
- * @returns {(tree: any, file?: any) => Promise<void>} The transformer.
+ * @returns {(tree: MdastNode, file?: VFileLike) => Promise<void>} The transformer.
  * @public
  */
 export default function remarkExcaliplant(options = {}) {

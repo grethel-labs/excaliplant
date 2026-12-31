@@ -21,3 +21,5 @@ export { sanitizeSvg } from "./sanitize.mjs";
 /** @typedef {import("./document.mjs").MarkdownOptions} MarkdownOptions */
 /** @typedef {import("./document.mjs").MarkdownResult} MarkdownResult */
 /** @typedef {import("./cli.mjs").MarkdownIo} MarkdownIo */
+/** @typedef {import("./document.mjs").MarkdownBlock} MarkdownBlock */
+/** @typedef {import("./document.mjs").MarkdownBudget} MarkdownBudget */

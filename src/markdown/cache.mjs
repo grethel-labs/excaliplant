@@ -20,7 +20,8 @@
 
 /**
  * Create an LRU cache. Eviction order depends only on the sequence of calls.
- * @template T
+ * The values are rendered blocks unless a type argument says otherwise.
+ * @template [T=import("./render.mjs").BlockResult]
  * @param {{ max?: number, maxBytes?: number }} [options] `max` entries (default 200) and
  *   `maxBytes` of stored payload (default 64 MiB).
  * @returns {Cache<T>}
