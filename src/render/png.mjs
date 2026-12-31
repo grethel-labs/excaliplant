@@ -15,10 +15,18 @@ import { clamp, DEFAULT_LIMITS } from "../core/limits.mjs";
  */
 
 /**
+ * The PNG bytes: a Node `Buffer` where Node's types are loaded. A project without
+ * them cannot name `Buffer` (and has no `toPng()` in its browser build): `any`.
+ * @typedef {typeof globalThis extends { Buffer: { isBuffer(value: any): value is infer B } }
+ *   ? B
+ *   : any} PngData
+ */
+
+/**
  * Rasterise an SVG string.
  * @param {string} svg
  * @param {PngOptions & { limits?: import("../core/limits.mjs").Limits }} [options]
- * @returns {Buffer}
+ * @returns {PngData}
  * @public
  */
 export function svgToPng(svg, options = {}) {

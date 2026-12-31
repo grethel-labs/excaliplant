@@ -206,8 +206,7 @@ for (const { version, alias, modules, skip = false } of VERSIONS) {
           module: "nodenext",
           target: "es2022",
           lib: ["es2022", "dom"],
-          // The types of `toPng()` name `Buffer`.
-          types: ["node"],
+          types: [],
           skipLibCheck: false,
           exactOptionalPropertyTypes: false,
         },

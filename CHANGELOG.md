@@ -45,6 +45,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Fixed
 
+- TypeScript projects without `@types/node` compile with `skipLibCheck: false`: the types of `toPng()` name `Buffer` only where Node's types are loaded.
 - Button hooks (`click-mode:button`) no longer make the SVG itself a tab stop in Chrome.
 - Check the numbers of imported Excalidraw documents before rendering them, and limit hachure lines on very large shapes.
 - Document element tooltips in the README and a dedicated specification, with a standalone Playground example.

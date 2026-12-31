@@ -167,6 +167,7 @@ Vite, esbuild, webpack and Rollup bundle `@grethel-labs/excaliplant` and `@greth
 
 - Excalifont is part of the bundle (about 33 KB), so SVG output works offline and no file is read or fetched.
 - `toPng()` rejects with an `ExcaliplantError` with code `PNG_UNAVAILABLE`. resvg is never bundled. Draw the SVG onto a canvas to get a PNG.
+- TypeScript needs no `@types/node`, also with `skipLibCheck: false`. `toPng()` is typed as a `Buffer` where Node's types are loaded, and as `any` without them.
 - To load the font from your own URL instead of embedding it, pass `fontUrl` to `toSvg()`. The rule gets `font-display: swap`. A URL must be `https:`, `http:`, `blob:`, `data:font/` or relative; anything else throws `INVALID_FONT_URL`.
 
 ```js
