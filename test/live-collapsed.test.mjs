@@ -10,7 +10,7 @@ import { findPath } from "../src/browser/path.mjs";
 import { checkPath, indexScene, resolvePath } from "../src/browser/path_graph.mjs";
 import { readContent } from "../src/draw/content.mjs";
 import { STATUS_STATES } from "../src/draw/status.mjs";
-import { randomDiagram, sourceOf } from "./graph_geometry.mjs";
+import { randomDiagram } from "./graph_geometry.mjs";
 
 const runBrowser =
   process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || Boolean(process.env.SITE_SMOKE_BROWSER);
@@ -60,7 +60,7 @@ const resolve = (result, path) => {
   const { nodes, edges, missing } = resolvePath(indexScene(result), checkPath(path));
   return { nodes: Object.fromEntries(nodes), edges: Object.fromEntries(edges), missing };
 };
-const edge = (id, from, to) => ({ id, from, to });
+const edge = (id, from, to, at) => ({ id, from, to, at });
 
 test("the scene names once what a collapsed group hides and a line stands for", async () => {
   const data = withStatus({ nas: { state: "error", text: "disk full" }, rack: { state: "ok" } });
@@ -74,14 +74,14 @@ test("the scene names once what a collapsed group hides and a line stands for", 
         { id: "db", name: "Database", status: null },
         { id: "nas", name: "NAS", status: { state: "error", text: "disk full" } },
       ],
-      edges: [edge("web-db", "web", "db"), edge("db-nas", "db", "nas")],
+      edges: [edge("web-db", "web", "db", 2), edge("db-nas", "db", "nas", 3)],
     },
     "gw->room#merged": {
       own: false,
       nodes: [],
-      edges: [edge("gw-web", "gw", "web"), edge("gw-nas", "gw", "nas")],
+      edges: [edge("gw-web", "gw", "web", 0), edge("gw-nas", "gw", "nas", 1)],
     },
-    "nas-cloud": { own: false, nodes: [], edges: [edge("nas-cloud", "nas", "cloud")] },
+    "nas-cloud": { own: false, nodes: [], edges: [edge("nas-cloud", "nas", "cloud", 4)] },
   });
   const own = await draw(withStatus({ room: { state: "ok" } }), ["room"]);
   assert.equal(contentsOf(own).room.own, true);
@@ -97,7 +97,7 @@ test("the scene names once what a collapsed group hides and a line stands for", 
 test("only an interactive SVG with a collapsed group names its content", async () => {
   const collapsed = await draw(MAP, ["room"]);
   const svg = (result, interactive) => result.toSvg({ interactive, embedFont: false });
-  assert.equal((await svg(collapsed, true)).match(/data-excaliplant-content="/g).length, 3);
+  assert.equal((await svg(collapsed, true)).match(/data-excaliplant-content='/g).length, 3);
   assert.doesNotMatch(await svg(collapsed, false), /excaliplant-content/);
   const open = await draw(MAP, []);
   assert.deepEqual(contentsOf(open), {});
@@ -225,34 +225,216 @@ test("findPath finds the way of the open diagram through collapsed groups", asyn
   assert.deepEqual(findPath(closed, "room", "room"), { nodes: ["room"], edges: [] });
 });
 
-test("a path has the same length and the same gaps with any groups collapsed", async () => {
-  for (let seed = 0; seed < 25; seed++) {
-    const diagram = randomDiagram(seed);
-    const { r, groups, nodes } = diagram;
-    if (!groups.length) continue;
-    const source = sourceOf(diagram);
-    const open = await render(source);
-    const collapsed = groups.filter(() => r.chance(0.6)).map((g) => g.id);
-    const closed = await render(source, { collapsed });
-    const index = indexScene(closed);
-    for (let i = 0; i < 20; i++) {
-      const [from, to] = [r.pick(nodes).id, r.pick(nodes).id];
-      const [a, b] = [findPath(open, from, to), findPath(closed, from, to)];
-      const where = `seed ${seed}, ${from} to ${to}`;
-      assert.equal(b?.nodes.length, a?.nodes.length, where);
-      const steps = Array.from({ length: 5 }, () => r.pick(nodes).id);
-      for (const path of [b ?? {}, { nodes: steps }]) {
-        const [x, y] = [resolve(open, path), resolve(closed, path)];
-        assert.deepEqual(y.missing, x.missing, where);
-        for (const id of Object.keys(y.nodes)) assert.ok(index.vertices.has(id), where);
-        for (const id of Object.keys(y.edges))
-          assert.ok(
-            index.edges.some((e) => e.id === id),
-            where,
-          );
+test("an edge at the group itself comes before those of hidden elements", async () => {
+  const data = {
+    version: 1,
+    nodes: [{ id: "gw" }, { id: "room", group: true }, { id: "web", parent: "room" }],
+    edges: [
+      { id: "web-gw", from: "web", to: "gw" },
+      { id: "uplink", from: "gw", to: "room" },
+    ],
+  };
+  const result = await draw(data, ["room"]);
+  const failed = { uplink: "failed" };
+  assert.deepEqual(resolve(result, { nodes: ["room", "gw"], states: failed }), {
+    nodes: { room: null, gw: null },
+    edges: { uplink: { state: "failed", forward: false } },
+    missing: [],
+  });
+  assert.deepEqual(resolve(result, { nodes: ["gw", "room"], states: failed }).edges, {
+    uplink: { state: "failed", forward: true },
+  });
+  // An explicit edge to something inside stands beside it, with the states of its ends.
+  const path = { nodes: ["gw", "room"], edges: ["web-gw"], states: { ...failed, web: "failed" } };
+  assert.deepEqual(resolve(result, path), {
+    nodes: { gw: null, room: "failed" },
+    edges: {
+      uplink: { state: "failed", forward: true },
+      "web-gw": { state: null, forward: true },
+    },
+    missing: [],
+  });
+  // Without the edge at the group it is the step, and its ends count as well.
+  const alone = await draw({ ...data, edges: data.edges.slice(0, 1) }, ["room"]);
+  assert.deepEqual(resolve(alone, path), {
+    nodes: { gw: null, room: "failed" },
+    edges: { "web-gw": { state: null, forward: false } },
+    missing: [],
+  });
+});
+
+test("of parallel edges the same one counts as in the open diagram", async () => {
+  const data = {
+    version: 1,
+    nodes: [
+      { id: "gw" },
+      { id: "room", group: true },
+      { id: "nas", parent: "room" },
+      { id: "web", parent: "room" },
+    ],
+    edges: [
+      { from: "gw", to: "nas", endHead: "arrow" },
+      { from: "gw", to: "web" },
+      { from: "gw", to: "web", endHead: "arrow" },
+    ],
+  };
+  const [open, closed] = [await draw(data, []), await draw(data, ["room"])];
+  assert.deepEqual(findPath(closed, "gw", "web"), findPath(open, "gw", "web"));
+  assert.deepEqual(findPath(closed, "gw", "web")?.edges, ["gw->web#1"]);
+  const path = { nodes: ["gw", "web"], states: { "gw->web#1": "failed" } };
+  assert.deepEqual(resolve(closed, path).edges, {
+    "gw->web#1": { state: "failed", forward: true },
+  });
+});
+
+/** The worse of two states of a path. */
+const worse = (a, b) => ["failed", "unknown", "ok"].find((s) => s === a || s === b) ?? null;
+
+/** A map with nested groups, parallel edges, all kinds of heads and edges at groups. */
+function randomMap(seed) {
+  const { r } = randomDiagram(seed);
+  const groups = Array.from({ length: r.int(1, 4) }, (_, i) => ({
+    id: `G${i}`,
+    group: true,
+    ...(i && r.chance(0.4) && { parent: `G${r.int(0, i - 1)}` }),
+  }));
+  const nodes = Array.from({ length: r.int(3, 9) }, (_, i) => ({
+    id: `N${i}`,
+    ...(r.chance(0.7) && { parent: r.pick(groups).id }),
+  }));
+  const all = [...groups, ...nodes];
+  const edges = Array.from({ length: r.int(4, 22) }, (_, i) => {
+    const [startHead, endHead] = [r.chance(0.3), r.chance(0.6)];
+    return {
+      id: `e${i}`,
+      from: r.pick(r.chance(0.2) ? all : nodes).id,
+      to: r.pick(r.chance(0.2) ? all : nodes).id,
+      ...(startHead && { startHead: "arrow" }),
+      ...(endHead && { endHead: "arrow" }),
+    };
+  });
+  return { r, data: { version: 1, nodes: all, edges }, groups, nodes };
+}
+
+test("a collapsed diagram shows the path of the open one", async () => {
+  let compared = 0;
+  for (let seed = 0; seed < 200; seed++) {
+    const { r, data, groups, nodes } = randomMap(seed);
+    const wanted = groups.filter(() => r.chance(0.6)).map((g) => g.id);
+    const [open, closed] = [await draw(data, []), await draw(data, wanted)];
+    const drawn = new Map(
+      closed.excalidraw.elements
+        .map((el) => el.customData?.excaliplantElement)
+        .filter((element) => element?.kind === "edge")
+        .map((element) => [element.id, element]),
+    );
+    const parents = new Map(data.nodes.map((n) => [n.id, n.parent]));
+    const isFull = (id) => data.nodes.some((n) => n.parent === id);
+    /** What is drawn for a node: the outermost collapsed group around it. */
+    const shown = (id) => {
+      let at = id;
+      for (let up = parents.get(id); up; up = parents.get(up)) if (wanted.includes(up)) at = up;
+      return at;
+    };
+    const isCollapsed = (id) => wanted.includes(id) && isFull(id);
+    /** The line that shows an edge, by the documented ID of merged lines. */
+    const lineOf = (e) => {
+      const [a, b] = [shown(e.from), shown(e.to)];
+      if (a === b && (a !== e.from || b !== e.to)) return null;
+      if (drawn.has(e.id)) return drawn.get(e.id);
+      const ids =
+        !e.startHead === !e.endHead
+          ? [`${a}${e.endHead ? "<->" : "--"}${b}`, `${b}${e.endHead ? "<->" : "--"}${a}`]
+          : [e.startHead ? `${b}->${a}` : `${a}->${b}`];
+      const found = ids.map((id) => drawn.get(`${id}#merged`)).find(Boolean);
+      assert.ok(found, `seed ${seed}: no line for ${e.id}`);
+      return found;
+    };
+    const byId = new Map(data.edges.map((e) => [e.id, e]));
+    /** The result of the open diagram on what the collapsed one draws. */
+    const project = (path) => {
+      const found = resolve(open, path);
+      const out = { nodes: {}, edges: {}, missing: found.missing };
+      const mark = (id, state) => (out.nodes[id] = worse(out.nodes[id], state));
+      for (const [id, state] of Object.entries(found.nodes)) mark(shown(id), state);
+      for (const [id, { state, forward }] of Object.entries(found.edges)) {
+        const e = byId.get(id);
+        const line = lineOf(e);
+        if (!line) {
+          mark(shown(e.from), state);
+          continue;
+        }
+        const before = out.edges[line.id];
+        out.edges[line.id] = {
+          state: worse(before?.state, state),
+          forward: before?.forward ?? forward === (line.from === shown(e.from)),
+        };
       }
+      return out;
+    };
+    const linked = (a, b) =>
+      data.edges.some((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a));
+    for (let i = 0; i < 12; i++) {
+      const where = `seed ${seed}.${i}`;
+      const [from, to] = [r.pick(data.nodes).id, r.pick(data.nodes).id];
+      const directed = r.chance(0.3);
+      if (from === to || !(isCollapsed(from) || isCollapsed(to)))
+        assert.deepEqual(
+          findPath(closed, from, to, { directed }),
+          findPath(open, from, to, { directed }),
+          where,
+        );
+      const steps = [from];
+      while (steps.length < 6) {
+        const last = steps.at(-1);
+        const next = data.edges.filter((e) => e.from === last || e.to === last);
+        const e = next.length && r.chance(0.8) ? r.pick(next) : null;
+        steps.push(e ? (e.from === last ? e.to : e.from) : r.pick(nodes).id);
+      }
+      // A step that only a collapsed group makes possible has no counterpart.
+      const special = steps.some(
+        (id, k) =>
+          k &&
+          id !== steps[k - 1] &&
+          [id, steps[k - 1]].some(isCollapsed) &&
+          !linked(id, steps[k - 1]),
+      );
+      if (special) continue;
+      const states = {};
+      for (const { id } of [...data.nodes, ...data.edges])
+        if (r.chance(0.4)) states[id] = r.pick(["ok", "failed", "unknown"]);
+      const edges = data.edges.filter(() => r.chance(0.15)).map((e) => e.id);
+      const path = { nodes: r.chance(0.9) ? steps : [], edges, states };
+      assert.deepEqual(resolve(closed, path), project(path), where);
+      compared++;
     }
   }
+  assert.ok(compared > 1500, String(compared));
+});
+
+test("the order of edges in an imported scene is only a hint", () => {
+  const element = (excaliplantElement, excaliplantContent) => ({
+    id: excaliplantElement.id,
+    type: "rectangle",
+    customData: { excaliplantElement, excaliplantContent },
+  });
+  const at = [Number.MAX_SAFE_INTEGER, 0, 0, -1, 1.5, "0", null];
+  const scene = {
+    type: "excalidraw",
+    elements: [
+      element({ kind: "group", id: "g" }, { nodes: [["n"]] }),
+      element({ kind: "node", id: "a" }),
+      element({ kind: "edge", id: "own", from: "a", to: "g" }),
+      element(
+        { kind: "edge", id: "line", from: "a", to: "g" },
+        { edges: at.map((n, i) => [`e${i}`, "a", "n", n]) },
+      ),
+    ],
+  };
+  assert.deepEqual(
+    indexScene(scene).source.map((e) => e.id),
+    ["e1", "e2", "own", "e0"],
+  );
 });
 
 let browser;
@@ -505,6 +687,7 @@ test("content that a page wrote into the attribute is data", inBrowser, async (t
       "null",
       "5",
       '{"nodes":5,"edges":[5]}',
+      `{"nodes":${"[".repeat(100_000)}${"]".repeat(100_000)}}`,
       `{"nodes":[["__proto__","${markup}","error"],["__proto__"],["room"],["gw",null,"error"]]}`,
     ];
     return values.map((value) => {
@@ -521,7 +704,7 @@ test("content that a page wrote into the attribute is data", inBrowser, async (t
   });
   const nothing = [[false, false, true], null, 0, null];
   assert.deepEqual(JSON.parse(JSON.stringify(found)), [
-    ...Array(5).fill(nothing),
+    ...Array(6).fill(nothing),
     [
       [true, false, true],
       `Status: ok. <img src=x onerror=window.pwned=1>: <img src=x onerror=window.pwned=1>`,
@@ -529,6 +712,58 @@ test("content that a page wrote into the attribute is data", inBrowser, async (t
       null,
     ],
   ]);
+});
+
+test("an unknown ID is answered without reading the SVG again", inBrowser, async (t) => {
+  for (const liveStatus of [true, false]) {
+    const page = await open(t, await draw(MAP, ["room"], { liveStatus }));
+    const found = await page.evaluate(async () => {
+      let reads = 0;
+      const { parse } = JSON;
+      JSON.parse = (...args) => (reads++, parse(...args));
+      const turn = () => new Promise((resolve) => setTimeout(resolve));
+      const counts = [];
+      const ask = (id, status = { state: "ok" }) => {
+        const answer = window.set(id, status);
+        counts.push([answer, reads]);
+        reads = 0;
+      };
+      for (let i = 0; i < 50; i++) ask(`nope${i}`);
+      const first = counts.splice(0);
+      // What the module draws itself is no news, a change by the page is.
+      ask("gw");
+      ask("nope");
+      await turn();
+      ask("nope");
+      const own = counts.splice(0);
+      const room = window.svg.querySelector(
+        '[data-excaliplant-key="room"][data-excaliplant-content]',
+      );
+      const change = () =>
+        room.setAttribute(
+          "data-excaliplant-content",
+          room.getAttribute("data-excaliplant-content").replace('"nas"', '"new"'),
+        );
+      change();
+      ask("new");
+      ask("nas");
+      const { parentNode: place, nextSibling: after } = room;
+      room.remove();
+      await turn();
+      ask("web");
+      place.insertBefore(room, after);
+      ask("web");
+      return { first, own, changed: counts };
+    });
+    const reads = (list) => list.map(([, n]) => n > 0);
+    assert.deepEqual(reads(found.first), [true, ...Array(49).fill(false)]);
+    assert.ok(found.first.every(([answer]) => !answer));
+    assert.deepEqual(reads(found.own), [false, false, false]);
+    assert.deepEqual(
+      found.changed.map(([answer]) => answer),
+      liveStatus ? [true, false, false, true] : [false, false, false, false],
+    );
+  }
 });
 
 test("thousands of hidden elements stay quick", inBrowser, async (t) => {

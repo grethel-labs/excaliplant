@@ -373,15 +373,19 @@ function contentAttribute(el) {
       ([id, ...about]) =>
         isText(id) && about.length <= 3 && about.every((part) => part === null || isText(part)),
     ),
-    edges: entries(edges, (ids) => ids.length === 3 && ids.every(isText)),
+    edges: entries(
+      edges,
+      (entry) =>
+        entry.length === 4 && entry.slice(0, 3).every(isText) && Number.isSafeInteger(entry[3]),
+    ),
   };
   if (!content.own && !content.nodes.length && !content.edges.length) return "";
-  // JSON escapes most of what XML cannot carry.
-  const text = JSON.stringify(content).replace(
-    /[\uFFFE\uFFFF]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16)}`,
-  );
-  return ` data-excaliplant-content="${attributeText(text)}"`;
+  // JSON escapes most of what XML cannot carry. It is full of double quotes, so
+  // single quotes around it keep the SVG much smaller.
+  const text = JSON.stringify(content)
+    .replace(/[\uFFFE\uFFFF]/g, (c) => `\\u${c.charCodeAt(0).toString(16)}`)
+    .replace(/[^"]+/g, escapeXml);
+  return ` data-excaliplant-content='${text}'`;
 }
 
 /** Whether XML can represent a text. @param {string} text */

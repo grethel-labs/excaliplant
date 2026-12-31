@@ -4,7 +4,7 @@
  *
  * The scene keeps it in `customData.excaliplantContent` of one primitive of the
  * group or line, and the interactive SVG as JSON in `data-excaliplant-content`:
- * `{ own, nodes: [[id, name, state, text], …], edges: [[id, from, to], …] }`.
+ * `{ own, nodes: [[id, name, state, text], …], edges: [[id, from, to, at], …] }`.
  * Everything appears once, so the size follows that of the source. Both are
  * untrusted when they are read.
  * @module draw/content
@@ -21,8 +21,9 @@ import { MAX_STATUS_TEXT, isStatusState } from "./status.mjs";
  */
 
 /**
- * An edge as in the source, with the IDs of its real ends.
- * @typedef {{ id: string, from: string, to: string }} SourceEdge
+ * An edge as in the source, with the IDs of its real ends. `at` is its place
+ * among all edges that the expanded diagram draws, from 0.
+ * @typedef {{ id: string, from: string, to: string, at: number }} SourceEdge
  */
 
 /**
@@ -50,7 +51,7 @@ export function packContent({ own = false, nodes = [], edges = [] }) {
         return entry;
       }),
     }),
-    ...(edges.length && { edges: edges.map(({ id, from, to }) => [id, from, to]) }),
+    ...(edges.length && { edges: edges.map(({ id, from, to, at }) => [id, from, to, at]) }),
   };
 }
 
@@ -80,9 +81,16 @@ export function readContent(value) {
   }
   /** @type {SourceEdge[]} */
   const edges = [];
-  for (const [id, from, to] of entriesOf(own("edges")))
-    if (typeof id === "string" && typeof from === "string" && typeof to === "string")
-      edges.push({ id, from, to });
+  for (const [id, from, to, at] of entriesOf(own("edges")))
+    if (
+      typeof id === "string" &&
+      typeof from === "string" &&
+      typeof to === "string" &&
+      typeof at === "number" &&
+      Number.isSafeInteger(at) &&
+      at >= 0
+    )
+      edges.push({ id, from, to, at });
   const isOwn = own("own") === true;
   return isOwn || nodes.length || edges.length ? { own: isOwn, nodes, edges } : null;
 }

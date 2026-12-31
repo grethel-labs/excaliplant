@@ -233,7 +233,8 @@ In graph diagrams the first primitive of each node and group also has
 The first primitive of a collapsed group, and of each line that ends at one
 instead of a hidden element, names what it stands for in
 `customData.excaliplantContent` and as JSON in `data-excaliplant-content`:
-`{ own?, nodes?: [[id, name, state, text], …], edges?: [[id, from, to], …] }`.
+`{ own?, nodes?: [[id, name, state, text], …], edges?: [[id, from, to, at], …] }`.
+`at` is the place of the edge among all edges of the expanded diagram, from 0.
 Every hidden element appears once, so the size follows that of the source. Names,
 statuses and `own`, which says that the group has a status itself, need
 `liveStatus: true`. Values at the end of a node that are `null` are left out, and

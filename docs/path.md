@@ -111,7 +111,12 @@ and the highlight changes with the update.
 - The group and a merged line have the worst state of the steps they stand for:
   `failed`, then `unknown`, then `ok`, then none. As elsewhere, a state counts
   only if its element is in the path.
-- `missing` is the same as in the expanded diagram.
+- A step uses an edge that ends at the named elements themselves, as in the
+  expanded diagram. Only without one does a collapsed group in the path stand for
+  what is inside, and the step uses an edge of something hidden.
+- `missing` is the same as in the expanded diagram, unless the path names a
+  collapsed group. Then a step that only exists while the group is collapsed is
+  not missing.
 - A path can also name what is drawn, for example `["internet", "office"]` or the
   ID of a merged line. This is only a path while the group is collapsed, unless
   an edge ends at the group itself.
@@ -120,8 +125,8 @@ and the highlight changes with the update.
 nodes and edges. So a way that does not exist inside the group is not found,
 although lines lead to it and away from it. A collapsed group as `from` or `to`
 stands for everything in it: the path starts or ends at the nearest element
-there, and `nodes` has the ID of that element. Of several shortest paths it can
-choose another one than in the expanded diagram.
+there, and `nodes` has the ID of that element. In all other cases the result is
+the one of the expanded diagram.
 
 ## How a step looks
 

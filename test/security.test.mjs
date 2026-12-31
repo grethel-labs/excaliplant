@@ -959,14 +959,14 @@ test("what a collapsed group hides in an imported scene is data", async () => {
     { nodes: "abc", edges: { length: 1 }, own: "yes" },
     {
       nodes: [null, 1, "a", [], [1], [{}], ["a", {}], ["a", null, null, null, "b"]],
-      edges: [["a"], ["a", "b", 1]],
+      edges: [["a"], ["a", "b", 1], ["e", "a", "b"], ["e", "a", "b", "0"], ["e", "a", "b", 0.5]],
     },
     {
       nodes: [
-        ["__proto__", '"><script>', "error", "\u0000\uFFFE\uD800"],
+        ["__proto__", `' onload="x()"><script>&quot;`, "error", "\u0000\uFFFE\uD800"],
         ["b", null, "url(//x)"],
       ],
-      edges: [["constructor", "__proto__", "toString"]],
+      edges: [["constructor", "__proto__", "toString", 3]],
       own: true,
       __proto__: null,
     },
@@ -979,21 +979,25 @@ test("what a collapsed group hides in an imported scene is data", async () => {
     })),
   };
   const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
-  const found = [...svg.matchAll(/data-excaliplant-content="([^"]*)"/g)].map(([, text]) => text);
+  const found = [...svg.matchAll(/data-excaliplant-content='([^']*)'/g)].map(([, text]) => text);
   assert.equal(found.length, 1);
   assert.doesNotMatch(found[0], /[<>\u0000-\u001f\uD800-\uDFFF\uFFFE]/);
-  const text = found[0].replaceAll("&quot;", '"').replaceAll("&gt;", ">").replaceAll("&lt;", "<");
+  const text = found[0]
+    .replaceAll("&#39;", "'")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&amp;", "&");
   assert.deepEqual(readContent(JSON.parse(text)), {
     own: true,
     nodes: [
       {
         id: "__proto__",
-        name: '"><script>',
+        name: `' onload="x()"><script>&quot;`,
         status: { state: "error", text: "\u0000\uFFFE\uD800" },
       },
       { id: "b", name: "b", status: null },
     ],
-    edges: [{ id: "constructor", from: "__proto__", to: "toString" }],
+    edges: [{ id: "constructor", from: "__proto__", to: "toString", at: 3 }],
   });
   for (const value of values.slice(0, 4)) assert.equal(readContent(value), null);
   // Long texts are left out, and so is everything after a fixed number of entries.
@@ -1015,18 +1019,18 @@ test("what a collapsed group hides in an imported scene is data", async () => {
         {
           nodes,
           edges: [
-            ["no", "a", "b"],
-            ["e", "x", "gone"],
+            ["no", "a", "b", 0],
+            ["e", "x", "gone", 0],
           ],
         },
       ),
-      element({ kind: "group", id: "h" }, { nodes: [["x"]], edges: [["h", "x", "x"]] }),
+      element({ kind: "group", id: "h" }, { nodes: [["x"]], edges: [["h", "x", "x", 0]] }),
       element({ kind: "node", id: "a" }),
       element({ kind: "node", id: "b" }),
-      element({ kind: "edge", id: "a-b", from: "a", to: "b" }, { edges: [["wrong", "x", "b"]] }),
+      element({ kind: "edge", id: "a-b", from: "a", to: "b" }, { edges: [["wrong", "x", "b", 0]] }),
       element(
         { kind: "edge", id: "b-g", from: "b", to: "g" },
-        { edges: [["in", "b", "__proto__"]] },
+        { edges: [["in", "b", "__proto__", 0]] },
       ),
     ],
   };
@@ -1035,6 +1039,41 @@ test("what a collapsed group hides in an imported scene is data", async () => {
     edges: ["a-b", "in"],
   });
   assert.equal(findPath(scene, "a", "x"), null);
+});
+
+test("content that is nested very deep in a scene overflows no stack", async () => {
+  const { findPath } = await import("../src/browser/path.mjs");
+  const { diffScenes } = await import("../src/browser/scene_diff.mjs");
+  const data = {
+    version: 1,
+    nodes: [{ id: "g", group: true }, { id: "n", parent: "g" }, { id: "a" }],
+    edges: [{ from: "a", to: "n" }],
+  };
+  const { excalidraw } = await renderGraph(data, { collapsed: ["g"], liveStatus: true });
+  const deep = () => {
+    /** @type {unknown[]} */
+    let value = ["n"];
+    for (let i = 0; i < 100_000; i++) value = [value];
+    return value;
+  };
+  for (const make of [
+    deep,
+    () => ({ nodes: deep(), edges: deep() }),
+    () => ({ nodes: [["n", deep()], [deep()]], edges: [["e", "a", "n", deep()]] }),
+  ]) {
+    const scene = () => ({
+      ...excalidraw,
+      elements: excalidraw.elements.map((el) =>
+        el.customData?.excaliplantContent
+          ? { ...el, customData: { ...el.customData, excaliplantContent: make() } }
+          : el,
+      ),
+    });
+    const svg = excalidrawToSvg(scene(), { interactive: true, embedFont: false });
+    assert.doesNotMatch(svg, /data-excaliplant-content/);
+    assert.equal(findPath(scene(), "a", "n"), null);
+    assert.ok(diffScenes(scene(), scene()).changed.length > 0);
+  }
 });
 
 test("mcp: tool arguments cannot name files or switch on includes", async () => {

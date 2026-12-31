@@ -37,10 +37,16 @@ export function collapsedContent(model, identities, withStatus) {
     groups.set(group.id, { nodes, own: withStatus && statuses.has(group.id), edges: [] });
   }
 
+  const places = new Map(all.filter((edge) => !edge.hidden).map((edge, i) => [edge.id, i]));
   /** @param {GraphEdge} edge @returns {SourceEdge} */
   const source = (edge) => {
     const { from, to } = /** @type {{ from: string, to: string }} */ (ends.get(edge.id));
-    return { id: ids.get(edge.id) ?? edge.id, from: idOf(from), to: idOf(to) };
+    return {
+      id: ids.get(edge.id) ?? edge.id,
+      from: idOf(from),
+      to: idOf(to),
+      at: places.get(edge.id) ?? 0,
+    };
   };
   /** @type {Map<string, string>} */
   const shownAs = new Map([...within].map(([n, group]) => [n.id, group.id]));
