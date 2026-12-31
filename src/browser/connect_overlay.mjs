@@ -39,7 +39,7 @@ export function make(page, name, attributes = {}) {
  * @param {Record<string, string | number>} geometry
  * @param {{ color: string, ring: string, width: number, dash?: string }} style
  */
-function stroked(page, name, geometry, { color, ring, width, dash }) {
+export function stroked(page, name, geometry, { color, ring, width, dash }) {
   const shared = { ...geometry, fill: "none", "vector-effect": "non-scaling-stroke" };
   const style = { "stroke-linejoin": "round", "stroke-linecap": "round" };
   const halo = make(page, name, { ...shared, ...style, stroke: ring, "stroke-width": width + 3 });
@@ -49,7 +49,7 @@ function stroked(page, name, geometry, { color, ring, width, dash }) {
 }
 
 /** @param {Box} box @param {number} by */
-const grow = (box, by) => ({
+export const grow = (box, by) => ({
   x: box.x - by,
   y: box.y - by,
   width: box.width + 2 * by,

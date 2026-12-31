@@ -10,17 +10,17 @@ rendered _from_ the Excalidraw scene, so all three outputs always agree.
 
 ## Pipeline
 
-| Stage      | Code                                        | Responsibility                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Source     | `src/core/source.mjs`                       | Split `@startX … @endX` blocks, strip `'` and `/' '/` comments, split `newpage` pages.                                                                                                                                        |
-| Preprocess | `src/core/preprocess/`                      | Variables, macros, conditionals, loops, procedures, functions, builtins, `!include` via resolver, bundled C4/ArchiMate shims. Fully budgeted.                                                                                 |
-| Resolve    | `src/core/registry.mjs`                     | Pick the module for the block. Dedicated starts (`@startjson`) map directly; `@startuml` uses each module's `detect` score, with `sequence` as fallback.                                                                      |
-| Parse      | `src/diagrams/<kind>/`                      | Lines → model. Shared commands (`title`, `skinparam`, `<style>`, …) via `parseCommon`.                                                                                                                                        |
-| Theme      | `src/draw/theme.mjs`, `src/syntax/skin.mjs` | Start from a theme (`sketch`, `plain`, `hachure`, `mono`, `dark`, `blueprint`), apply `skinparam`/`<style>` overrides per role.                                                                                               |
-| Layout     | module + `src/layout/`                      | Geometry. Text is measured with real Excalifont advance widths.                                                                                                                                                               |
-| Draw       | module + `src/draw/`                        | Shapes and text on the `Canvas`; chrome (title, legend, …) is added by `decorate`.                                                                                                                                            |
-| Render     | `src/render/`                               | Excalidraw document, SVG via roughjs with the element seeds, PNG via resvg.                                                                                                                                                   |
-| Browser    | `src/browser/`                              | Hook events on inline SVG, and [live updates](live.md) that render and patch only the changed elements of a mounted scene, [path highlighting](path.md), [connecting nodes](connect.md), and [controls of groups](groups.md). |
+| Stage      | Code                                        | Responsibility                                                                                                                                                                                                                                        |
+| ---------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Source     | `src/core/source.mjs`                       | Split `@startX … @endX` blocks, strip `'` and `/' '/` comments, split `newpage` pages.                                                                                                                                                                |
+| Preprocess | `src/core/preprocess/`                      | Variables, macros, conditionals, loops, procedures, functions, builtins, `!include` via resolver, bundled C4/ArchiMate shims. Fully budgeted.                                                                                                         |
+| Resolve    | `src/core/registry.mjs`                     | Pick the module for the block. Dedicated starts (`@startjson`) map directly; `@startuml` uses each module's `detect` score, with `sequence` as fallback.                                                                                              |
+| Parse      | `src/diagrams/<kind>/`                      | Lines → model. Shared commands (`title`, `skinparam`, `<style>`, …) via `parseCommon`.                                                                                                                                                                |
+| Theme      | `src/draw/theme.mjs`, `src/syntax/skin.mjs` | Start from a theme (`sketch`, `plain`, `hachure`, `mono`, `dark`, `blueprint`), apply `skinparam`/`<style>` overrides per role.                                                                                                                       |
+| Layout     | module + `src/layout/`                      | Geometry. Text is measured with real Excalifont advance widths.                                                                                                                                                                                       |
+| Draw       | module + `src/draw/`                        | Shapes and text on the `Canvas`; chrome (title, legend, …) is added by `decorate`.                                                                                                                                                                    |
+| Render     | `src/render/`                               | Excalidraw document, SVG via roughjs with the element seeds, PNG via resvg.                                                                                                                                                                           |
+| Browser    | `src/browser/`                              | Hook events on inline SVG, and [live updates](live.md) that render and patch only the changed elements of a mounted scene, [path highlighting](path.md), [connecting nodes](connect.md), [moving them](drag.md), and [controls of groups](groups.md). |
 
 [Graph data](graph-data.md) (`renderGraph`) joins the pipeline after Parse. `src/diagrams/graph/data.mjs` checks the data and builds the same graph model, hooks and tooltips that parsing produces; `renderParsed` in `src/core/pipeline.mjs` then runs Theme, Layout, Draw and Render for both inputs.
 
@@ -61,6 +61,10 @@ goes another way, because ELK cannot fix coordinates:
    held where, and `exact` marks positions that nothing may change.
 3. `src/diagrams/graph/router.mjs` finds orthogonal routes for new edges and for
    those that no longer fit.
+
+[Positions that people chose](drag.md#stored-positions) take the same way, with
+`exact`. `src/diagrams/graph/pins.mjs` adds them to the snapshot, or to the layout
+of the plain render if there is none. `src/model/positions.mjs` checks them.
 
 Both choose by cost. `test/stable-layout-quality.test.mjs` adds up what makes a
 drawing hard to read over many random edits: merged lines, crossings, covered

@@ -55,7 +55,8 @@ function diffScenes(previous: Scene, next: Scene): SceneDiff;
 - `update()` shows a result before it returns, and a promise as soon as it
   resolves. See [overlapping updates](#overlapping-updates).
 - `destroy()` removes the SVG, unbinds its hooks and ends
-  [`enableConnect()`](connect.md) and [`enableGroups()`](groups.md) on it. Clean up your own feature functions and
+  [`enableConnect()`](connect.md), [`enableDrag()`](drag.md) and
+  [`enableGroups()`](groups.md) on it. Clean up your own feature functions and
   subscriptions as well.
 - `diffScenes()` compares two scenes by `elements[].id` and works without a DOM.
   It returns scene IDs. `changed` contains every element with different data, also
@@ -94,8 +95,8 @@ left of everything else, the whole picture moves down or to the right on the
 page. A host with its own zoom moves its `viewBox` by the same distance:
 
 ```js
-// Any node will do, they all use the coordinates of the scene.
-const place = () => svg.querySelector('[data-excaliplant-kind="node"]').getCTM();
+// The parent of all primitives has the coordinates of the scene.
+const place = () => svg.querySelector("[data-excaliplant-kind]").parentNode.getCTM();
 const before = place();
 await diagram.update(result);
 const after = place();

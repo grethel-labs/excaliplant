@@ -5,7 +5,19 @@
  */
 
 import { frame, make, preview } from "./connect_overlay.mjs";
+import {
+  THRESHOLD,
+  checkSvg,
+  createAnnouncer,
+  createTabStops,
+  isControl,
+  modified,
+  ownOptions,
+  reportError,
+  swallowClick,
+} from "./gestures.mjs";
 import { readThemeColors } from "./theme_colors.mjs";
+import { createVertices } from "./vertices.mjs";
 
 /**
  * @typedef {object} ConnectOptions
@@ -17,51 +29,18 @@ import { readThemeColors } from "./theme_colors.mjs";
  *   Off by default.
  */
 
-/** @typedef {import("./connect_overlay.mjs").Box} Box */
-
-/**
- * A node or group with its primitives: the ones that draw it and its status
- * symbol and badges.
- * @typedef {{ kind: string, parts: Element[], marks: Element[], boxes: { outline: Box | null, all: Box[] } | null }} Vertex
- */
-
 /**
  * A pointer that is down. `source` is the node or group under it, `picked` the
  * start that was chosen before. A `claimed` touch sends no click.
  * @typedef {{ id: number, type: string, x: number, y: number, source: string | null, picked: string | null, moved: boolean, dragging: boolean, cancelled: boolean, claimed: boolean }} Gesture
  */
 
-const SVG_NS = "http://www.w3.org/2000/svg";
-const XLINK_NS = "http://www.w3.org/1999/xlink";
-const NAMED = "[data-excaliplant-key]";
-/** Movement in CSS pixels that still counts as a click. @type {Record<string, number>} */
-const THRESHOLD = { mouse: 5, pen: 8, touch: 10 };
-/** How long the click of a pen or a finger may take after the release. */
-const LATE_CLICK_MS = 700;
-/**
- * Properties of the SVG, shared with other files without imports: the cleanup of
- * the running binding, which `destroy()` of a mounted diagram calls too, and how
- * to give up an attribute that bound hooks keep.
- */
+/** The property of the SVG with the cleanup of the running binding, which `destroy()` of a mounted diagram calls too. */
 const RUNNING = Symbol.for("excaliplant.connect");
-const HAND_OVER = Symbol.for("excaliplant.hand-over");
-
-/** @param {SVGSVGElement} svg */
-function checkSvg(svg) {
-  if (svg?.localName !== "svg" || svg.namespaceURI !== SVG_NS || !svg.ownerDocument.defaultView) {
-    throw new TypeError("Expected an inline SVG element");
-  }
-}
 
 /** @param {unknown} options */
 function checkOptions(options) {
-  const proto =
-    typeof options === "object" && options !== null ? Object.getPrototypeOf(options) : 0;
-  if (options !== undefined && proto !== Object.prototype && proto !== null) {
-    throw new TypeError("Expected an options object");
-  }
-  const value = /** @type {Record<string, any>} */ (options ?? {});
-  const own = (/** @type {string} */ key) => (Object.hasOwn(value, key) ? value[key] : undefined);
+  const own = ownOptions(options);
   const canConnect = /** @type {((from: string, to: string) => unknown) | undefined} */ (
     own("canConnect")
   );
@@ -69,64 +48,6 @@ function checkOptions(options) {
     throw new TypeError("canConnect is a function");
   }
   return { canConnect, allowSelf: own("allowSelf") === true };
-}
-
-/** @param {MouseEvent | KeyboardEvent} event */
-const modified = (event) => event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
-
-/** A tab stop of its own: a link or an element with a tabindex. @param {Element} el */
-function isTabStop(el) {
-  const index = el.getAttribute("tabindex");
-  if (index !== null) return index !== "-1";
-  return el.localName === "a" && (el.hasAttribute("href") || el.hasAttributeNS(XLINK_NS, "href"));
-}
-
-/** The control of a group has its own tab stop, see `enableGroups()`. @param {Element} el */
-const isToggle = (el) => el.getAttribute("data-excaliplant-mark") === "toggle";
-
-/**
- * Swallow the click that the release of a pointer on a node sends, before
- * anything else sees it: no hook, no link, no other binding. It does not
- * depend on the binding that saw the pointer go down, because host code may
- * stop or replace that one before the click arrives. It takes one click of the
- * browser and ends.
- * @param {Window & typeof globalThis} view
- * @param {Gesture} gesture
- */
-function swallowClick(view, gesture) {
-  /** Set once the pointer is released. @type {number | null} */
-  let timer = null;
-  const release = () => {
-    // A claimed touch sends no click.
-    if (gesture.claimed) return end();
-    // A mouse sends its click in this task. Others may send it in a later one.
-    timer ??= view.setTimeout(end, gesture.type === "mouse" ? 0 : LATE_CLICK_MS);
-  };
-  /** @type {[string, (event: any) => void][]} */
-  const listeners = [
-    [
-      "click",
-      (event) => {
-        // A click from a script is not the one of the pointer.
-        if (!event.isTrusted) return;
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        end();
-      },
-    ],
-    ["pointerup", (event) => event.pointerId === gesture.id && release()],
-    ["pointercancel", (event) => event.pointerId === gesture.id && end()],
-    // The button of a chord was released, without a pointerup.
-    ["pointermove", (event) => event.pointerId === gesture.id && !(event.buttons & 1) && release()],
-    // The next action. Its click is its own.
-    ["pointerdown", (event) => event.pointerType === gesture.type && end()],
-    ["keydown", () => timer !== null && end()],
-  ];
-  function end() {
-    if (timer !== null) view.clearTimeout(timer);
-    for (const [type, listener] of listeners) view.removeEventListener(type, listener, true);
-  }
-  for (const [type, listener] of listeners) view.addEventListener(type, listener, true);
 }
 
 /**
@@ -162,10 +83,10 @@ export function enableConnect(svg, options) {
 
   const page = svg.ownerDocument;
   const view = /** @type {Window & typeof globalThis} */ (page.defaultView);
-  /** Nodes and groups by ID, in drawing order. @type {Map<string, Vertex>} */
-  let vertices = new Map();
-  /** The group that places the drawing. @type {SVGGElement | null} */
-  let scene = null;
+  const nodes = createVertices(svg);
+  const { vertices, outlineOf, toDrawing, vertexAt, vertexOf, nameOf } = nodes;
+  const tabStops = createTabStops(svg);
+  const announcer = createAnnouncer(svg, "data-excaliplant-connect-status");
   /** The chosen start. @type {string | null} */
   let picked = null;
   let pickedName = "";
@@ -191,232 +112,20 @@ export function enableConnect(svg, options) {
   /** The part of the layer that follows the pointer and the focus. @type {SVGGElement | null} */
   let moving = null;
   let stopped = false;
-  /** Attributes added for focus and screen readers. @type {Map<Element, Map<string, string>>} */
-  const added = new Map();
-
-  const announcer = page.createElement("div");
-  announcer.setAttribute("data-excaliplant-connect-status", "");
-  announcer.setAttribute("role", "status");
-  announcer.setAttribute("aria-live", "polite");
-  Object.assign(announcer.style, {
-    position: "absolute",
-    width: "1px",
-    height: "1px",
-    margin: "-1px",
-    overflow: "hidden",
-    clipPath: "inset(50%)",
-    whiteSpace: "nowrap",
-    pointerEvents: "none",
-  });
-
-  /** Beside the diagram, so that it is also read inside a modal dialog. */
-  function placeAnnouncer() {
-    const parent = svg.parentNode;
-    if (parent instanceof view.HTMLElement || parent instanceof view.ShadowRoot) {
-      svg.after(announcer);
-    } else page.body.append(announcer);
-  }
 
   /** @param {string} text */
   function say(text) {
-    if (stopped) return;
-    // The SVG may have moved, and its old container is gone.
-    if (!announcer.isConnected) placeAnnouncer();
-    announcer.textContent = text;
+    if (!stopped) announcer.say(text);
   }
 
-  function scan() {
-    vertices = new Map();
-    scene = null;
-    for (const el of svg.querySelectorAll("[data-excaliplant-kind]")) {
-      const kind = el.getAttribute("data-excaliplant-kind");
-      const id = el.getAttribute("data-excaliplant-key");
-      if ((kind !== "node" && kind !== "group") || id === null || el.closest("svg") !== svg) {
-        continue;
-      }
-      if (!scene) {
-        let up = el;
-        while (up.parentElement && up.parentElement !== /** @type {Element} */ (svg)) {
-          up = up.parentElement;
-        }
-        scene = /** @type {SVGGElement} */ (up);
-      }
-      let vertex = vertices.get(id);
-      if (!vertex) vertices.set(id, (vertex = { kind, parts: [], marks: [], boxes: null }));
-      (el.hasAttribute("data-excaliplant-mark") ? vertex.marks : vertex.parts).push(el);
-    }
-  }
-
-  /** @param {Element} el @returns {Box | null} */
-  function boxOf(el) {
-    try {
-      const { x, y, width, height } = /** @type {SVGGraphicsElement} */ (el).getBBox();
-      return width || height ? { x, y, width, height } : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * The boxes of a node or group in the coordinates of the drawing, which do
-   * not change with scrolling, zoom or CSS transforms.
-   * @param {Vertex} vertex
-   */
-  function boxesOf(vertex) {
-    if (vertex.boxes) return vertex.boxes;
-    /** @type {Box | null} */
-    let outline = null;
-    for (const box of vertex.parts.map(boxOf)) {
-      if (!box) continue;
-      if (!outline) outline = box;
-      else {
-        const x = Math.min(outline.x, box.x);
-        const y = Math.min(outline.y, box.y);
-        outline = {
-          x,
-          y,
-          width: Math.max(outline.x + outline.width, box.x + box.width) - x,
-          height: Math.max(outline.y + outline.height, box.y + box.height) - y,
-        };
-      }
-    }
-    const marks = vertex.marks.map(boxOf).filter((box) => box !== null);
-    const boxes = { outline, all: outline ? [outline, ...marks] : marks };
-    // An SVG that is not shown has no boxes yet.
-    if (outline) vertex.boxes = boxes;
-    return boxes;
-  }
-
-  /** @param {string | null} id */
-  const outlineOf = (id) => {
-    const vertex = id === null ? undefined : vertices.get(id);
-    return vertex ? boxesOf(vertex).outline : null;
-  };
-
-  /** A point of the window in the coordinates of the drawing. */
-  function toDrawing(/** @type {number} */ x, /** @type {number} */ y) {
-    const matrix = scene?.getScreenCTM();
-    if (!matrix) return null;
-    try {
-      const point = new view.DOMPoint(x, y).matrixTransform(matrix.inverse());
-      return Number.isFinite(point.x) && Number.isFinite(point.y) ? point : null;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * The node or group at a point of the window. Of nested ones the innermost,
-   * which is the smallest. A node is hit anywhere inside its frame, also where
-   * nothing is painted.
-   * @param {number} x
-   * @param {number} y
-   * @returns {string | null}
-   */
-  function vertexAt(x, y) {
-    const root = /** @type {Document | ShadowRoot} */ (svg.getRootNode());
-    // Nothing is hit through other content of the page.
-    const top = root.elementFromPoint?.(x, y);
-    if (!top || (top !== /** @type {Element} */ (svg) && !svg.contains(top))) return null;
-    const point = toDrawing(x, y);
-    if (!point) return null;
-    /** @type {string | null} */
-    let found = null;
-    let area = Infinity;
-    for (const [id, vertex] of vertices) {
-      const { outline, all } = boxesOf(vertex);
-      const inside = all.some(
-        (box) =>
-          point.x >= box.x - 2 &&
-          point.x <= box.x + box.width + 2 &&
-          point.y >= box.y - 2 &&
-          point.y <= box.y + box.height + 2,
-      );
-      const size = outline ? outline.width * outline.height : 0;
-      if (inside && size <= area) [found, area] = [id, size];
-    }
-    // An edge that crosses a group is the edge, not the group.
-    if (found !== null && vertices.get(found)?.kind === "group") {
-      if (top.closest('[data-excaliplant-kind="edge"]')) return null;
-    }
-    return found;
-  }
-
-  /** The node or group of an element in the SVG. @param {unknown} target @returns {string | null} */
-  function vertexOf(target) {
-    if (!(target instanceof view.Element) || target.closest("svg") !== svg) return null;
-    const el =
-      target.closest(NAMED) ?? (target.localName === "a" ? target.querySelector(NAMED) : null);
-    const id = el?.getAttribute("data-excaliplant-key");
-    const kind = el?.getAttribute("data-excaliplant-kind");
-    return (kind === "node" || kind === "group") && vertices.has(id) ? id : null;
-  }
-
-  /** The words of a node or group, or its ID. @param {string} id */
-  function nameOf(id) {
-    const words = (vertices.get(id)?.parts ?? [])
-      .flatMap((part) => [...part.querySelectorAll("text")])
-      .filter((text) => {
-        const variant = text.closest("[data-excaliplant-variant]");
-        return !variant || variant.getAttribute("data-excaliplant-variant") === "base";
-      })
-      .map((text) => text.textContent)
-      .join(" ")
-      .trim();
-    return (words || id).slice(0, 100);
-  }
-
-  /** @param {Element} el @param {string} name @param {string} value */
-  function add(el, name, value) {
-    if (el.hasAttribute(name)) return;
-    el.setAttribute(name, value);
-    if (!added.has(el)) added.set(el, new Map());
-    added.get(el)?.set(name, value);
-  }
-
-  /**
-   * Give every node and group that has none a tab stop. Those of hooks, links
-   * and the host stay, with their names and roles.
-   */
   function makeFocusable() {
-    for (const [id, { parts, marks }] of vertices) {
-      const stop = [...parts, ...marks].some((part) => {
-        if (isToggle(part)) return false;
-        const parent = part.parentElement;
-        return (
-          (parent?.localName === "a" && isTabStop(parent)) ||
-          [part, ...part.querySelectorAll("a, [tabindex]")].some(isTabStop)
-        );
-      });
-      const part = parts[0];
-      if (stop || !part || part.hasAttribute("tabindex")) continue;
-      add(part, "tabindex", "0");
-      add(part, "role", "button");
-      if (!part.hasAttribute("aria-labelledby")) add(part, "aria-label", nameOf(id));
-    }
-  }
-
-  function removeAdded() {
-    for (const [el, attributes] of added) {
-      for (const [name, value] of attributes) {
-        // Hooks bound later keep it. Somebody else's value stays.
-        if (!shared[HAND_OVER]?.(el, name, value) && el.getAttribute(name) === value) {
-          el.removeAttribute(name);
-        }
-      }
-    }
-    added.clear();
+    for (const [id, vertex] of vertices) tabStops.offer(vertex, () => nameOf(id));
   }
 
   /** @param {unknown} error */
   function report(error) {
-    if (reported) return;
+    if (!reported) reportError(view, error);
     reported = true;
-    if (view.reportError) view.reportError(error);
-    else
-      view.setTimeout(() => {
-        throw error;
-      });
   }
 
   /** @param {string} from @param {string} to */
@@ -548,6 +257,7 @@ export function enableConnect(svg, options) {
     layer?.remove();
     layer = null;
     moving = null;
+    const { scene } = nodes;
     if (stopped || !scene || (picked === null && focused === null)) return;
     layer = /** @type {SVGGElement} */ (
       make(page, "g", {
@@ -807,7 +517,7 @@ export function enableConnect(svg, options) {
   function focusin(event) {
     const target = /** @type {Element} */ (event.composedPath()[0]);
     const id = vertexOf(target);
-    if (id === null || isToggle(target) || !target.matches(":focus-visible")) return focusout();
+    if (id === null || isControl(target) || !target.matches(":focus-visible")) return focusout();
     focused = id;
     // Focus that comes back after an update is no action of the keyboard.
     if (id !== lastFocus) {
@@ -829,11 +539,11 @@ export function enableConnect(svg, options) {
   /** Follow an update of a mounted diagram. */
   function refresh() {
     if (stopped) return;
-    scan();
+    nodes.scan();
     makeFocusable();
     const root = /** @type {Document | ShadowRoot} */ (svg.getRootNode());
     const active = /** @type {Element | null} */ (root.activeElement);
-    focused = active?.matches(":focus-visible") && !isToggle(active) ? vertexOf(active) : null;
+    focused = active?.matches(":focus-visible") && !isControl(active) ? vertexOf(active) : null;
     if (gesture && gesture.source !== null && !vertices.has(gesture.source)) drop();
     if (gesture && gesture.picked !== null && !vertices.has(gesture.picked)) gesture.picked = null;
     if (picked !== null && !vertices.has(picked)) {
@@ -850,7 +560,7 @@ export function enableConnect(svg, options) {
    * do not take them for the ones of the drawing.
    */
   function beforeRefresh() {
-    removeAdded();
+    tabStops.remove();
   }
 
   const root = svg.getRootNode();
@@ -888,7 +598,7 @@ export function enableConnect(svg, options) {
     for (const [target, type, listener, how] of listeners) {
       target.removeEventListener(type, listener, how);
     }
-    removeAdded();
+    tabStops.remove();
     layer?.remove();
     layer = null;
     moving = null;
@@ -896,19 +606,19 @@ export function enableConnect(svg, options) {
     if (shared[RUNNING] === cleanup) delete shared[RUNNING];
   }
 
-  scan();
+  nodes.scan();
   makeFocusable();
   for (const [target, type, listener, how] of listeners) {
     target.addEventListener(type, listener, how);
   }
-  placeAnnouncer();
+  announcer.place();
   shared[RUNNING] = cleanup;
   // Focus that a replaced binding lost, or that was on a node already.
   if (held?.isConnected && /** @type {any} */ (root).activeElement !== held) {
     held.focus(/** @type {FocusOptions} */ ({ preventScroll: true, focusVisible: heldVisibly }));
   }
   const active = /** @type {any} */ (root).activeElement;
-  if (focused === null && active?.matches(":focus-visible") && !isToggle(active)) {
+  if (focused === null && active?.matches(":focus-visible") && !isControl(active)) {
     focused = vertexOf(active);
     lastFocus = focused;
     draw();

@@ -89,6 +89,17 @@ without layout by ELK:
 
 An update of everything is slower than a new SVG because it changes every node in place to keep its state.
 
+## Moving elements
+
+Script time of [`enableDrag()`](drag.md) in a diagram with 1000 nodes in 40 groups, 999 edges and another group of 100 elements, on the same
+server. `test/drag.test.mjs` prints these numbers:
+
+| Step                                 | One node     | A group of 25 nodes | A group of 100 nodes |
+| ------------------------------------ | ------------ | ------------------- | -------------------- |
+| start of the drag                    | 18 ms        | 11 ms               | 13 ms                |
+| each `pointermove`, median (slowest) | 0.1 (0.7) ms | 0.4 (1.3) ms        | 0.8 (4.8) ms         |
+| drop, without the render of the host | 0.6 ms       | 0.8 ms              | 1.2 ms               |
+
 ## V8 compile cache
 
 `NODE_COMPILE_CACHE` (or `module.enableCompileCache()`) was measured on the CLI (`bin/excaliplant.mjs`,

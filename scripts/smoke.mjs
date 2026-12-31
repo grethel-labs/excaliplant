@@ -41,6 +41,8 @@ const { enableConnect } = await import("@grethel-labs/excaliplant/connect");
 if (typeof enableConnect !== "function") throw new Error("connect entry broken");
 const { enableGroups } = await import("@grethel-labs/excaliplant/groups");
 if (typeof enableGroups !== "function") throw new Error("groups entry broken");
+const { enableDrag } = await import("@grethel-labs/excaliplant/drag");
+if (typeof enableDrag !== "function") throw new Error("drag entry broken");
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 
