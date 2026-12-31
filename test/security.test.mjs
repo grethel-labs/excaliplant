@@ -8,6 +8,7 @@ import { LimitError } from "../src/core/errors.mjs";
 import { sanitizeHookPreview } from "../src/markdown/sanitize.mjs";
 import { excalidrawToSvg } from "../src/render/svg.mjs";
 import { svgToPng } from "../src/render/png.mjs";
+import { urlFaceCss } from "../src/render/font_face.mjs";
 
 test("labels are escaped in SVG output", async () => {
   const r = await render(
@@ -454,5 +455,38 @@ test("mcp: PNG width is clamped and the server never writes to stdout on its own
     assert.equal(tooWide.isError, true);
   } finally {
     await server.close();
+  }
+});
+
+test("fontUrl cannot leave the CSS string, the style element or the url token", () => {
+  const hostile = [
+    '/f.woff2");}</style><script>alert(1)</script>',
+    "/f.woff2</style><script>",
+    'x.woff2"onload="alert(1)',
+    "x.woff2')",
+    "x.woff2) format('woff2');}a{background:url(//evil.test",
+    "x\\22 .woff2",
+    "x .woff2",
+    "x\n.woff2",
+    "x .woff2",
+    "//evil.test/f.woff2",
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "data:text/html;base64,PHNjcmlwdD4=",
+    "file:///etc/passwd",
+    "ftp://a.test/f.woff2",
+    "",
+    "a".repeat(3000),
+    null,
+    42,
+    { toString: () => "/f.woff2" },
+  ];
+  for (const value of hostile) {
+    assert.throws(
+      () => urlFaceCss(value),
+      (e) => e.name === "ExcaliplantError" && e.code === "INVALID_FONT_URL",
+      String(value).slice(0, 40),
+    );
+    assert.throws(() => excalidrawToSvg({ elements: [] }, { fontUrl: value }), /fontUrl/);
   }
 });
