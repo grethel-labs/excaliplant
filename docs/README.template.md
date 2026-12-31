@@ -374,6 +374,24 @@ diagram.svg.addEventListener("excaliplant:connect", ({ detail }) =>
 
 See [Connect two objects](docs/connect.md).
 
+### Collapse groups
+
+`collapsed` draws groups as one node with the number of elements inside. Edges to hidden elements end at the group, and parallel ones become one line with their number. With `collapsible: true` every group has a control, and `enableGroups()` reports its use.
+
+```js
+import { enableGroups } from "@grethel-labs/excaliplant/groups";
+
+const result = await render(source, { collapsed: ["office"], collapsible: true });
+const diagram = mountDiagram(host, result);
+enableGroups(diagram.svg);
+diagram.svg.addEventListener(
+  "excaliplant:toggle-group",
+  ({ detail }) => setCollapsed(detail.id, detail.collapsed), // change the list and render again
+);
+```
+
+See [Collapse and expand groups](docs/groups.md).
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element
@@ -406,6 +424,8 @@ or see the [element tooltip specification](docs/tooltips.md).
 | `seed`           | `"excaliplant"`  | Seed for ids and stroke wobble                                            |
 | `aspectRatio`    | —                | Target width-to-height ratio for graph layouts                            |
 | `previousLayout` | —                | `layout` of an earlier result. Existing elements keep their position      |
+| `collapsed`      | —                | IDs of groups to draw as one node                                         |
+| `collapsible`    | `false`          | Draw a control at every group for `enableGroups()`                        |
 | `block`          | `0`              | Block index or `@startuml name`                                           |
 | `page`           | `0`              | Page of a `newpage` document                                              |
 | `strict`         | `false`          | Throw on unrecognised lines instead of warning                            |

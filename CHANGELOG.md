@@ -8,6 +8,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- Collapse groups with the render option `collapsed`: a group becomes one node with the number of elements inside, edges to hidden elements end at it, and parallel ones are merged with their number. `collapsible: true` draws a control at every group, and `enableGroups()` from `@grethel-labs/excaliplant/groups` reports its use by mouse, touch or keyboard as `excaliplant:toggle-group`. With `previousLayout` the content returns as it was. See [Collapse and expand groups](docs/groups.md).
 - Connect two nodes or groups with `enableConnect()` from `@grethel-labs/excaliplant/connect`: drag from one to the other or choose both, with mouse, touch or keyboard. A preview line follows, `canConnect()` marks and refuses targets, and one cancelable `excaliplant:connect` event reports `{ from, to }`. See [Connect two objects](docs/connect.md).
 - Highlight a path through a diagram with `highlightPath()` from `@grethel-labs/excaliplant/path`: nodes and edges are emphasized, the rest is dimmed, and failed or unknown steps differ in line pattern and symbol, not only in colour. `findPath()` finds a shortest path in a scene without a DOM. The colours are the new `path` theme roles. See [Highlight a path](docs/path.md).
 - Show a diagram with `mountDiagram()` from `@grethel-labs/excaliplant/live` and update it in place: only the SVG nodes of changed elements are touched, and selection, hover, focus and listeners stay. `diffScenes()` compares two scenes without a DOM.

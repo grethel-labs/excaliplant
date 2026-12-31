@@ -56,6 +56,10 @@
       "types": "./types/browser/connect.d.mts",
       "default": "./src/browser/connect.mjs"
     },
+    "./groups": {
+      "types": "./types/browser/groups.d.mts",
+      "default": "./src/browser/groups.mjs"
+    },
     "./preprocess": "./src/core/preprocess/preprocessor.mjs",
     "./registry": "./src/core/registry.mjs",
     "./markdown": "./src/markdown/index.mjs",

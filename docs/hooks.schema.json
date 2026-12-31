@@ -52,7 +52,9 @@
         "kind": { "enum": ["node", "group", "edge"] },
         "id": { "type": "string" },
         "from": { "type": "string" },
-        "to": { "type": "string" }
+        "to": { "type": "string" },
+        "hidden": { "type": "number", "minimum": 1 },
+        "count": { "type": "number", "minimum": 2 }
       },
       "if": { "properties": { "kind": { "const": "edge" } } },
       "then": { "required": ["from", "to"] }
