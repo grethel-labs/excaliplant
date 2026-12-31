@@ -197,6 +197,14 @@ test("documented CLI commands run", { skip: process.platform === "win32" }, () =
       path.join(cwd, "blocks.puml"),
       "@startuml\nA -> B\n@enduml\n@startmindmap\n* root\n** child\n@endmindmap\n",
     );
+    writeFileSync(
+      path.join(cwd, "network.json"),
+      JSON.stringify({
+        version: 1,
+        nodes: [{ id: "a" }, { id: "b" }],
+        edges: [{ from: "a", to: "b" }],
+      }),
+    );
     writeFileSync(path.join(cwd, "part.puml"), "participant Included\n");
     writeFileSync(
       path.join(cwd, "main.puml"),
@@ -229,6 +237,7 @@ test("documented CLI commands run", { skip: process.platform === "win32" }, () =
     assert.ok(existsSync(path.join(cwd, "diagram.svg")));
     assert.match(readFileSync(path.join(cwd, "diagram.svg"), "utf8"), /^<svg/);
     assert.ok(existsSync(path.join(cwd, "out-2.svg")));
+    assert.match(readFileSync(path.join(cwd, "network.svg"), "utf8"), /^<svg/);
     assert.ok(existsSync(path.join(cwd, "diagram-1.svg")));
     assert.match(readFileSync(path.join(cwd, "main.svg"), "utf8"), /Included/);
     assert.equal(
