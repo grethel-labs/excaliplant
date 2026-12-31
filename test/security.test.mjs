@@ -955,9 +955,9 @@ test(
   "enableConnect takes hostile IDs and colours as data",
   {
     skip:
-      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1"
+      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || process.env.SITE_SMOKE_BROWSER
         ? false
-        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 to run it",
+        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 (or SITE_SMOKE_BROWSER) to run it",
   },
   async (t) => {
     const esbuild = await import("esbuild");

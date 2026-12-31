@@ -7,6 +7,11 @@ const PART = "g[data-excaliplant-hook][data-excaliplant-element-id]";
 const VARIANT = "g[data-excaliplant-variant]";
 const HOOK_NAME = /^(?:[A-Za-z_][A-Za-z0-9_-]{0,63}|@line:[0-9]{1,15}:[0-9]{1,15})$/;
 const bindings = new WeakMap();
+/**
+ * Where a binding says how another feature gives up an attribute that the
+ * binding keeps now. A property of the SVG, so that this file stays on its own.
+ */
+const HAND_OVER = Symbol.for("excaliplant.hand-over");
 
 /** A status symbol or badge says nothing about the name of its node or what to focus. @param {Element} element */
 const isMark = (element) => element.hasAttribute("data-excaliplant-mark");
@@ -455,8 +460,21 @@ export function bindHooks(svg) {
     listenForButtons();
     for (const hook of hooks.values()) show(hook, "base");
     setAttributes(new Map());
+    delete (/** @type {any} */ (svg)[HAND_OVER]);
   }
 
   bindings.set(svg, cleanup);
+  // An attribute that another feature added before the binding is not one to
+  // restore: the binding removes it at its own end.
+  /** @type {any} */ (svg)[HAND_OVER] = (
+    /** @type {Element} */ element,
+    /** @type {string} */ name,
+    /** @type {string} */ value,
+  ) => {
+    const held = attributes.get(element)?.get(name);
+    if (!held) return false;
+    if (held.original === value) held.original = null;
+    return true;
+  };
   return cleanup;
 }

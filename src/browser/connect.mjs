@@ -27,8 +27,8 @@ import { readThemeColors } from "./theme_colors.mjs";
 
 /**
  * A pointer that is down. `source` is the node or group under it, `picked` the
- * start that was chosen before.
- * @typedef {{ id: number, type: string, x: number, y: number, source: string | null, picked: string | null, moved: boolean, dragging: boolean, cancelled: boolean }} Gesture
+ * start that was chosen before. A `claimed` touch sends no click.
+ * @typedef {{ id: number, type: string, x: number, y: number, source: string | null, picked: string | null, moved: boolean, dragging: boolean, cancelled: boolean, claimed: boolean }} Gesture
  */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -36,10 +36,15 @@ const XLINK_NS = "http://www.w3.org/1999/xlink";
 const NAMED = "[data-excaliplant-key]";
 /** Movement in CSS pixels that still counts as a click. @type {Record<string, number>} */
 const THRESHOLD = { mouse: 5, pen: 8, touch: 10 };
-/** A click this long after a pointer gesture on a node belongs to it. */
-const CLICK_AFTER_MS = 700;
-/** The running binding of each SVG. */
-const bindings = new WeakMap();
+/** How long the click of a pen or a finger may take after the release. */
+const LATE_CLICK_MS = 700;
+/**
+ * Properties of the SVG, shared with other files without imports: the cleanup of
+ * the running binding, which `destroy()` of a mounted diagram calls too, and how
+ * to give up an attribute that bound hooks keep.
+ */
+const RUNNING = Symbol.for("excaliplant.connect");
+const HAND_OVER = Symbol.for("excaliplant.hand-over");
 
 /** @param {SVGSVGElement} svg */
 function checkSvg(svg) {
@@ -77,6 +82,51 @@ function isTabStop(el) {
 }
 
 /**
+ * Swallow the click that the release of a pointer on a node sends, before
+ * anything else sees it: no hook, no link, no other binding. It does not
+ * depend on the binding that saw the pointer go down, because host code may
+ * stop or replace that one before the click arrives. It takes one click of the
+ * browser and ends.
+ * @param {Window & typeof globalThis} view
+ * @param {Gesture} gesture
+ */
+function swallowClick(view, gesture) {
+  /** Set once the pointer is released. @type {number | null} */
+  let timer = null;
+  const release = () => {
+    // A claimed touch sends no click.
+    if (gesture.claimed) return end();
+    // A mouse sends its click in this task. Others may send it in a later one.
+    timer ??= view.setTimeout(end, gesture.type === "mouse" ? 0 : LATE_CLICK_MS);
+  };
+  /** @type {[string, (event: any) => void][]} */
+  const listeners = [
+    [
+      "click",
+      (event) => {
+        // A click from a script is not the one of the pointer.
+        if (!event.isTrusted) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        end();
+      },
+    ],
+    ["pointerup", (event) => event.pointerId === gesture.id && release()],
+    ["pointercancel", (event) => event.pointerId === gesture.id && end()],
+    // The button of a chord was released, without a pointerup.
+    ["pointermove", (event) => event.pointerId === gesture.id && !(event.buttons & 1) && release()],
+    // The next action. Its click is its own.
+    ["pointerdown", (event) => event.pointerType === gesture.type && end()],
+    ["keydown", () => timer !== null && end()],
+  ];
+  function end() {
+    if (timer !== null) view.clearTimeout(timer);
+    for (const [type, listener] of listeners) view.removeEventListener(type, listener, true);
+  }
+  for (const [type, listener] of listeners) view.addEventListener(type, listener, true);
+}
+
+/**
  * Enable connecting two nodes or groups on an SVG rendered with
  * `interactive: true`. People drag from one to the other, or choose the first
  * and then the second with a click, a tap or Enter or Space. A completed
@@ -88,7 +138,8 @@ function isTabStop(el) {
  * While it is enabled, clicks and Enter or Space on a node or group are for
  * connecting: hooks do not activate and links do not navigate. Escape, a click
  * on the background and a window that loses focus cancel. A second call on the
- * same SVG replaces the first one.
+ * same SVG replaces the first one, and `destroy()` of a mounted diagram ends
+ * it.
  *
  * @param {SVGSVGElement} svg
  * @param {ConnectOptions} [options]
@@ -99,7 +150,12 @@ function isTabStop(el) {
 export function enableConnect(svg, options) {
   checkSvg(svg);
   const { canConnect, allowSelf } = checkOptions(options);
-  bindings.get(svg)?.();
+  // Replacing a binding takes its tab stops away for a moment.
+  const before = /** @type {Document | ShadowRoot} */ (svg.getRootNode()).activeElement;
+  const held = before && svg.contains(before) ? /** @type {SVGElement} */ (before) : null;
+  const heldVisibly = Boolean(held?.matches(":focus-visible"));
+  const shared = /** @type {any} */ (svg);
+  shared[RUNNING]?.();
 
   const page = svg.ownerDocument;
   const view = /** @type {Window & typeof globalThis} */ (page.defaultView);
@@ -119,14 +175,18 @@ export function enableConnect(svg, options) {
   let focused = null;
   /** The pointer, while the preview follows it. @type {{ x: number, y: number } | null} */
   let pointer = null;
+  /** The pointer was used last: focus does not supply a target then. */
+  let pointerLeads = false;
+  /** The node or group that had focus last. @type {string | null} */
+  let lastFocus = null;
   /** @type {Gesture | null} */
   let gesture = null;
-  /** When the last gesture on a node ended, to tell its click from others. */
-  let clickedAt = -Infinity;
   /** The element on which Space was pressed. @type {EventTarget | null} */
   let space = null;
   /** @type {SVGGElement | null} */
   let layer = null;
+  /** The part of the layer that follows the pointer and the focus. @type {SVGGElement | null} */
+  let moving = null;
   let stopped = false;
   /** Attributes added for focus and screen readers. @type {Map<Element, Map<string, string>>} */
   const added = new Map();
@@ -146,9 +206,20 @@ export function enableConnect(svg, options) {
     pointerEvents: "none",
   });
 
+  /** Beside the diagram, so that it is also read inside a modal dialog. */
+  function placeAnnouncer() {
+    const parent = svg.parentNode;
+    if (parent instanceof view.HTMLElement || parent instanceof view.ShadowRoot) {
+      svg.after(announcer);
+    } else page.body.append(announcer);
+  }
+
   /** @param {string} text */
   function say(text) {
-    if (!stopped) announcer.textContent = text;
+    if (stopped) return;
+    // The SVG may have moved, and its old container is gone.
+    if (!announcer.isConnected) placeAnnouncer();
+    announcer.textContent = text;
   }
 
   function scan() {
@@ -324,8 +395,10 @@ export function enableConnect(svg, options) {
   function removeAdded() {
     for (const [el, attributes] of added) {
       for (const [name, value] of attributes) {
-        // Somebody else's value stays.
-        if (el.getAttribute(name) === value) el.removeAttribute(name);
+        // Hooks bound later keep it. Somebody else's value stays.
+        if (!shared[HAND_OVER]?.(el, name, value) && el.getAttribute(name) === value) {
+          el.removeAttribute(name);
+        }
       }
     }
     added.clear();
@@ -421,8 +494,12 @@ export function enableConnect(svg, options) {
   function connect(from, to) {
     if (!vertices.has(from) || !vertices.has(to)) return cancel();
     if (picked !== from) pick(from);
-    if ((from === to && !allowSelf) || !ask(from, to)) return refuse(from, to);
+    const toName = nameOf(to);
+    const yes = (from !== to || allowSelf) && ask(from, to);
+    // canConnect is host code: it can stop this, or update the diagram.
     if (stopped || picked !== from) return;
+    if (!vertices.has(to)) return say(`${toName} is gone.`);
+    if (!yes) return refuse(from, to);
     const names = [nameOf(from), nameOf(to)];
     // Done before the listeners run: they may update the diagram at once.
     reset();
@@ -448,12 +525,26 @@ export function enableConnect(svg, options) {
     else connect(picked, id);
   }
 
-  /** Draw everything that belongs to the current state. */
+  /**
+   * Draw a frame into a group, if the node or group has a box.
+   * @param {Element} into
+   * @param {import("./connect_overlay.mjs").Mark} mark
+   * @param {string} id
+   */
+  function mark(into, mark, id) {
+    const box = outlineOf(id);
+    if (box) into.append(frame(page, mark, id, box, readThemeColors(svg)));
+  }
+
+  /**
+   * Draw everything that belongs to the current state: the frames of the start
+   * and the possible targets, and above them what follows the pointer and focus.
+   */
   function draw() {
     layer?.remove();
     layer = null;
+    moving = null;
     if (stopped || !scene || (picked === null && focused === null)) return;
-    const palette = readThemeColors(svg);
     layer = /** @type {SVGGElement} */ (
       make(page, "g", {
         "data-excaliplant-connect-layer": "",
@@ -463,49 +554,63 @@ export function enableConnect(svg, options) {
     );
     const transform = scene.getAttribute("transform");
     if (transform) layer.setAttribute("transform", transform);
-    /** @param {import("./connect_overlay.mjs").Mark} mark @param {string} id */
-    const mark = (mark, id) => {
-      const box = outlineOf(id);
-      if (box) layer?.append(frame(page, mark, id, box, palette));
-    };
-    if (focused !== null) mark("focus", focused);
     if (picked !== null) {
-      const current = hovered ?? focused;
-      const target =
-        current !== null && (current !== picked || allowSelf) && vertices.has(current)
-          ? current
-          : null;
-      for (const [id, yes] of allowed) if (yes && id !== target && id !== picked) mark("valid", id);
-      // With `allowSelf` the start is also a target.
-      if (allowed.get(picked) && target !== picked) mark("valid", picked);
-      mark("source", picked);
-      if (target !== null) mark(allowed.get(target) ? "target" : "refused", target);
-      const from = outlineOf(picked);
-      const state = target === null ? "free" : allowed.get(target) ? "valid" : "refused";
-      const line =
-        from &&
-        preview(
-          page,
-          {
-            from,
-            to: outlineOf(target),
-            point: pointer && toDrawing(pointer.x, pointer.y),
-            self: target === picked,
-            state,
-          },
-          palette,
-        );
-      if (line) layer.append(line);
+      for (const [id, yes] of allowed) if (yes) mark(layer, "valid", id);
+      mark(layer, "source", picked);
     }
+    moving = /** @type {SVGGElement} */ (make(page, "g"));
+    layer.append(moving);
+    drawMoving();
     svg.append(layer);
+  }
+
+  /** The focus, the current target and the preview line. */
+  function drawMoving() {
+    if (!moving) return;
+    moving.replaceChildren();
+    if (focused !== null) mark(moving, "focus", focused);
+    if (picked === null) return;
+    const current = hovered ?? (pointerLeads ? null : focused);
+    const target =
+      current !== null && (current !== picked || allowSelf) && vertices.has(current)
+        ? current
+        : null;
+    if (target !== null) mark(moving, allowed.get(target) ? "target" : "refused", target);
+    const from = outlineOf(picked);
+    if (!from) return;
+    const line = preview(
+      page,
+      {
+        from,
+        to: outlineOf(target),
+        point: pointer && toDrawing(pointer.x, pointer.y),
+        self: target === picked,
+        state: target === null ? "free" : allowed.get(target) ? "valid" : "refused",
+      },
+      readThemeColors(svg),
+    );
+    if (line) moving.append(line);
+  }
+
+  /** The pointer or the focus moved: the frames of the targets stay. */
+  function redraw() {
+    if (moving?.isConnected && (picked !== null || focused !== null)) drawMoving();
+    else draw();
   }
 
   /** @param {number} x @param {number} y */
   function follow(x, y) {
     const over = vertexAt(x, y);
     pointer = { x, y };
+    pointerLeads = true;
     hovered = over;
-    draw();
+    redraw();
+  }
+
+  function followKeyboard() {
+    pointerLeads = false;
+    pointer = null;
+    hovered = null;
   }
 
   /** @param {Gesture} current */
@@ -526,7 +631,7 @@ export function enableConnect(svg, options) {
     // arrived does not block the next one.
     if (gesture && gesture.type !== event.pointerType && !gesture.cancelled) return;
     const source = vertexAt(event.clientX, event.clientY);
-    clickedAt = -Infinity;
+    pointerLeads = true;
     gesture = {
       id: event.pointerId,
       type: event.pointerType,
@@ -537,9 +642,12 @@ export function enableConnect(svg, options) {
       moved: false,
       dragging: false,
       cancelled: false,
+      claimed: false,
     };
+    if (source === null) return;
     // No text selection, no dragging of links, no press of a hook.
-    if (source !== null) event.preventDefault();
+    event.preventDefault();
+    swallowClick(view, gesture);
   }
 
   /** @param {Gesture} current @param {PointerEvent} event */
@@ -551,8 +659,6 @@ export function enableConnect(svg, options) {
     if (!gesture || event.pointerId !== gesture.id || gesture.cancelled) return;
     // The button was released, and no pointerup said so.
     if (event.pointerType === "mouse" && !(event.buttons & 1)) {
-      // A click can still follow.
-      if (gesture.source !== null) clickedAt = event.timeStamp;
       cancel();
       gesture = null;
       return;
@@ -574,14 +680,13 @@ export function enableConnect(svg, options) {
     if (gesture?.dragging || (pointer === null && hovered === null)) return;
     pointer = null;
     hovered = null;
-    draw();
+    redraw();
   }
 
   /** @param {PointerEvent} event */
   function pointerup(event) {
     const current = gesture;
     if (!current || event.pointerId !== current.id || event.button !== 0) return;
-    if (current.source !== null) clickedAt = event.timeStamp;
     const far = distance(current, event) > (THRESHOLD[current.type] ?? 5);
     if (far && current.source !== null && !current.cancelled && !current.dragging) {
       startDrag(current);
@@ -596,7 +701,8 @@ export function enableConnect(svg, options) {
       if (!current.moved && !far) cancel();
       return;
     }
-    if (current.type === "touch") pointer = null;
+    // A finger leaves no pointer behind for the preview to follow.
+    pointer = current.type === "touch" ? null : { x: event.clientX, y: event.clientY };
     if (!current.dragging) return choose(source);
     const target = vertexAt(event.clientX, event.clientY);
     if (target === source && !(allowSelf && far)) {
@@ -635,23 +741,21 @@ export function enableConnect(svg, options) {
   function touchstart(event) {
     if (event.touches.length === 1 && event.cancelable && gesture?.source != null) {
       event.preventDefault();
+      gesture.claimed = true;
     }
   }
 
-  /** @param {MouseEvent} event */
+  /**
+   * The clicks of pointer gestures never arrive here: this one is from a screen
+   * reader or a script.
+   * @param {MouseEvent} event
+   */
   function click(event) {
-    if (event.timeStamp - clickedAt < CLICK_AFTER_MS) {
-      // The pointer events did this one already.
-      clickedAt = -Infinity;
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
     const id = vertexOf(event.target);
     if (id === null || event.button !== 0 || event.defaultPrevented || modified(event)) return;
-    // Without pointer events: a screen reader, or a script.
     event.preventDefault();
     event.stopPropagation();
+    followKeyboard();
     choose(id);
   }
 
@@ -662,7 +766,7 @@ export function enableConnect(svg, options) {
     if (id === null || event.defaultPrevented || modified(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    clickedAt = -Infinity;
+    followKeyboard();
     if (event.repeat) return;
     if (event.key === "Enter") choose(id);
     else space = event.target;
@@ -682,7 +786,8 @@ export function enableConnect(svg, options) {
   }
 
   /** @param {KeyboardEvent} event */
-  function escape(event) {
+  function windowKeydown(event) {
+    if (event.key === "Tab") pointerLeads = false;
     const pressing = gesture !== null && gesture.source !== null && !gesture.cancelled;
     if (event.key !== "Escape" || (picked === null && !pressing)) return;
     // A dialog around the diagram stays open.
@@ -700,18 +805,21 @@ export function enableConnect(svg, options) {
     const id = vertexOf(target);
     if (id === null || !target.matches(":focus-visible")) return focusout();
     focused = id;
-    pointer = null;
-    hovered = null;
-    if (picked !== null && focused !== picked && allowed.get(focused) === false) {
-      say(`${nameOf(focused)}: not a possible target.`);
+    // Focus that comes back after an update is no action of the keyboard.
+    if (id !== lastFocus) {
+      lastFocus = id;
+      followKeyboard();
+      if (picked !== null && id !== picked && allowed.get(id) === false) {
+        say(`${nameOf(id)}: not a possible target.`);
+      }
     }
-    draw();
+    redraw();
   }
 
   function focusout() {
     if (focused === null) return;
     focused = null;
-    draw();
+    redraw();
   }
 
   /** Follow an update of a mounted diagram. */
@@ -762,7 +870,7 @@ export function enableConnect(svg, options) {
     [view, "pointermove", pointermove, true],
     [view, "pointerup", pointerup, true],
     [view, "pointercancel", pointercancel, true],
-    [view, "keydown", escape, true],
+    [view, "keydown", windowKeydown, true],
     // Not in the capture phase: only the window itself, not elements that blur.
     [view, "blur", blur],
   ];
@@ -779,8 +887,9 @@ export function enableConnect(svg, options) {
     removeAdded();
     layer?.remove();
     layer = null;
+    moving = null;
     announcer.remove();
-    if (bindings.get(svg) === cleanup) bindings.delete(svg);
+    if (shared[RUNNING] === cleanup) delete shared[RUNNING];
   }
 
   scan();
@@ -788,11 +897,17 @@ export function enableConnect(svg, options) {
   for (const [target, type, listener, how] of listeners) {
     target.addEventListener(type, listener, how);
   }
-  // Beside the diagram, so that it is also read inside a modal dialog.
-  const parent = svg.parentNode;
-  if (parent instanceof view.HTMLElement || parent instanceof view.ShadowRoot) {
-    svg.after(announcer);
-  } else page.body.append(announcer);
-  bindings.set(svg, cleanup);
+  placeAnnouncer();
+  shared[RUNNING] = cleanup;
+  // Focus that a replaced binding lost, or that was on a node already.
+  if (held?.isConnected && /** @type {any} */ (root).activeElement !== held) {
+    held.focus(/** @type {FocusOptions} */ ({ preventScroll: true, focusVisible: heldVisibly }));
+  }
+  const active = /** @type {any} */ (root).activeElement;
+  if (focused === null && active?.matches(":focus-visible")) {
+    focused = vertexOf(active);
+    lastFocus = focused;
+    draw();
+  }
   return cleanup;
 }

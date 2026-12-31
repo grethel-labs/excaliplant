@@ -819,6 +819,303 @@ test("it works in a closed shadow root", inBrowser, async (t) => {
   assert.deepEqual(await page.evaluate(() => window.events), AB);
 });
 
+/** Count the clicks of hooks. */
+const countHooks = (page) =>
+  page.evaluate(() => {
+    window.hooked = [];
+    window.svg.addEventListener("excaliplant:hook", (e) => {
+      if (e.detail.type === "click") window.hooked.push(e.detail.id);
+    });
+  });
+
+test("stopping in the connect listener does not let the click through", inBrowser, async (t) => {
+  for (const how of ["click", "drag"]) {
+    const { page, at, drag, state, clickOn } = await openPage(t, { hooks: true, enable: false });
+    await countHooks(page);
+    await page.evaluate(() => {
+      window.other = 0;
+      const button = document.body.appendChild(document.createElement("button"));
+      button.addEventListener("click", () => window.other++);
+      window.stop = window.kit.enableConnect(window.svg);
+      window.svg.addEventListener("excaliplant:connect", () => {
+        window.stop();
+        // A click of the host's own is not the one of the gesture.
+        button.click();
+      });
+    });
+    if (how === "click") {
+      await clickOn("a");
+      await clickOn("b");
+    } else await drag(await at("a"), await at("b"));
+    assert.deepEqual((await state()).events, AB, how);
+    assert.deepEqual(await page.evaluate(() => window.hooked), [], how);
+    assert.equal(await page.evaluate(() => window.other), 1, how);
+    await clickOn("b");
+    assert.deepEqual(await page.evaluate(() => window.hooked), ["b"], `${how}: only that click`);
+  }
+});
+
+test("enabling again in the connect listener starts with nothing picked", inBrowser, async (t) => {
+  const { page, state, clickOn } = await openPage(t, { hooks: true, enable: false });
+  await countHooks(page);
+  await page.evaluate(() => {
+    window.stop = window.kit.enableConnect(window.svg);
+    window.svg.addEventListener("excaliplant:connect", () => {
+      window.stop();
+      window.stop = window.kit.enableConnect(window.svg);
+    });
+  });
+  await clickOn("a");
+  await clickOn("b");
+  let out = await state();
+  assert.deepEqual(out.events, AB);
+  assert.equal(out.layers, 0, "the new binding does not see the click");
+  assert.deepEqual(await page.evaluate(() => window.hooked), []);
+  await clickOn("web");
+  out = await state();
+  assert.ok(out.frames.includes("source:web"), "the next click is its first");
+});
+
+test("stopping in the connect listener does not follow a link", inBrowser, async (t) => {
+  const data = structuredClone(MAP);
+  for (const n of data.nodes) if (n.id === "b") n.link = "https://example.invalid/x";
+  const { page, at, state, clickOn } = await openPage(t, { data });
+  const requests = [];
+  await page.route("https://example.invalid/**", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.evaluate(() =>
+    window.svg.addEventListener("excaliplant:connect", () => window.stop()),
+  );
+  await clickOn("a");
+  const b = await at("b");
+  await page.mouse.click(b.left + 8, b.y);
+  await page.waitForTimeout(200);
+  assert.deepEqual(requests, []);
+  assert.deepEqual((await state()).events, AB);
+});
+
+test("stopping in canConnect during a click does not let it through", inBrowser, async (t) => {
+  for (const enableAgain of [false, true]) {
+    const { page, state, clickOn } = await openPage(t, { hooks: true, enable: false });
+    await countHooks(page);
+    await page.evaluate((enableAgain) => {
+      const stop = window.kit.enableConnect(window.svg, {
+        canConnect() {
+          stop();
+          if (enableAgain) window.kit.enableConnect(window.svg);
+          return true;
+        },
+      });
+    }, enableAgain);
+    await clickOn("a");
+    assert.deepEqual(await page.evaluate(() => window.hooked), [], `${enableAgain}`);
+    assert.equal((await state()).layers, 0, `${enableAgain}`);
+  }
+});
+
+test("stopping while a node is held does not let the click through", inBrowser, async (t) => {
+  const { page, at, clickOn } = await openPage(t, { hooks: true });
+  await countHooks(page);
+  const a = await at("a");
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.evaluate(() => window.stop());
+  await page.waitForTimeout(100);
+  await page.mouse.up();
+  assert.deepEqual(await page.evaluate(() => window.hooked), []);
+  await clickOn("a");
+  assert.deepEqual(await page.evaluate(() => window.hooked), ["a"]);
+});
+
+test("while the pointer leads, focus does not supply the target", inBrowser, async (t) => {
+  const { page, state, clickOn } = await openPage(t);
+  await page.evaluate(() => window.control("web")[0].focus());
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(
+    await page.evaluate(() => document.activeElement.getAttribute("data-excaliplant-key")),
+    "web",
+  );
+  await clickOn("a");
+  const none = async (when) => {
+    const out = await state();
+    assert.ok(!out.frames.some((f) => /^(target|refused):/.test(f)), `${when}: ${out.frames}`);
+    assert.notEqual(out.preview, "valid", when);
+  };
+  await none("right after the click");
+  // The lower right corner of the diagram, where nothing is.
+  await page.mouse.move(490, 230, { steps: 3 });
+  await none("over the background");
+  assert.equal((await state()).preview, "free");
+  await page.mouse.move(899, 499);
+  await none("outside the diagram");
+  // The keyboard takes over again.
+  await page.keyboard.press("Tab");
+  assert.equal((await state()).preview, "valid");
+});
+
+test("a target that canConnect removes is not reported", inBrowser, async (t) => {
+  const { page, state, clickOn } = await openPage(t, { enable: false });
+  const noB = await changed((d) => {
+    d.nodes = d.nodes.filter((n) => n.id !== "b");
+    d.edges = d.edges.filter((e) => e.from !== "b" && e.to !== "b");
+  });
+  await page.evaluate((doc) => {
+    window.stop = window.kit.enableConnect(window.svg, {
+      canConnect() {
+        if (window.remove) {
+          window.remove = false;
+          window.diagram.update(doc);
+        }
+        return true;
+      },
+    });
+  }, noB);
+  await clickOn("a");
+  await page.evaluate(() => (window.remove = true));
+  await clickOn("b");
+  const out = await state();
+  assert.deepEqual(out.events, []);
+  assert.ok(out.frames.includes("source:a"), "the start stays");
+  assert.match(out.said, /Beta is gone/);
+});
+
+test("a pointer move keeps the frames and redraws little", inBrowser, async (t) => {
+  const { page, at, clickOn } = await openPage(t);
+  await clickOn("a");
+  const [b, web] = [await at("b"), await at("web")];
+  await page.evaluate(() => {
+    window.frame = window.svg.querySelector('[data-excaliplant-connect-mark="valid"]');
+    window.added = 0;
+    window.watcher = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) window.added += 1 + node.querySelectorAll("*").length;
+      }
+    });
+    window.watcher.observe(window.svg, { childList: true, subtree: true });
+  });
+  for (const p of [b, web, { x: 700, y: 20 }]) await page.mouse.move(p.x, p.y);
+  const out = await page.evaluate(() => ({
+    same: window.frame.isConnected,
+    added: window.added,
+  }));
+  assert.equal(out.same, true, "the frames stay");
+  // A target mark and a line each time, however many targets there are.
+  assert.ok(out.added <= 36, `${out.added} elements in three moves`);
+});
+
+test("enabling again keeps the keyboard focus", inBrowser, async (t) => {
+  const { page, state } = await openPage(t);
+  await page.evaluate(() => window.control("web")[0].focus());
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await page.evaluate(() => (window.stop = window.kit.enableConnect(window.svg)));
+  assert.equal(
+    await page.evaluate(() => document.activeElement.getAttribute("data-excaliplant-key")),
+    "web",
+  );
+  assert.ok((await state()).frames.includes("focus:web"));
+});
+
+test("a node that has focus already shows it at once", inBrowser, async (t) => {
+  const { page, state } = await openPage(t, { hooks: true, enable: false });
+  await page.keyboard.press("Tab");
+  const id = await page.evaluate(() => document.activeElement.getAttribute("data-excaliplant-key"));
+  assert.ok(id);
+  await page.evaluate(() => (window.stop = window.kit.enableConnect(window.svg)));
+  assert.deepEqual((await state()).frames, [`focus:${id}`]);
+});
+
+test("a click without pointer events counts right after a tap or a click", inBrowser, async (t) => {
+  for (const touch of [true, false]) {
+    const { page, at, state } = await openPage(t, { touch });
+    const a = await at("a");
+    if (touch) await (await touchScreen(page)).tap(a);
+    else await page.mouse.click(a.x, a.y);
+    await page.evaluate(() =>
+      window.control("b")[0].dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    assert.deepEqual((await state()).events, AB, `touch: ${touch}`);
+  }
+});
+
+test("enabling before the hooks are bound leaves them whole", inBrowser, async (t) => {
+  const { page } = await openPage(t, { enable: false });
+  const result = await renderGraph({
+    ...MAP,
+    nodes: MAP.nodes.map((n) => ({ ...n, hook: n.id })),
+  });
+  const markup = await result.toSvg({ interactive: true, embedFont: false });
+  for (const order of ["connect ends first", "hooks end first"]) {
+    const out = await page.evaluate(
+      ({ markup, order }) => {
+        document.body.innerHTML = markup;
+        const svg = document.querySelector("svg");
+        const controls = () =>
+          [...svg.querySelectorAll("[tabindex]")]
+            .map((el) =>
+              ["data-excaliplant-key", "tabindex", "role", "aria-label"]
+                .map((name) => el.getAttribute(name))
+                .join(" "),
+            )
+            .sort();
+        const before = svg.outerHTML;
+        const stop = window.kit.enableConnect(svg);
+        const unbind = window.kit.bindHooks(svg);
+        let between;
+        if (order === "connect ends first") {
+          stop();
+          between = controls();
+          unbind();
+        } else {
+          unbind();
+          between = controls();
+          stop();
+        }
+        return { between, clean: svg.outerHTML === before };
+      },
+      { markup, order },
+    );
+    assert.equal(out.between.length, 5, `${order}: ${out.between}`);
+    for (const control of out.between) assert.match(control, /^\S+ 0 button \S/, order);
+    assert.equal(out.clean, true, `${order}: nothing is left`);
+  }
+});
+
+test("destroying a mounted diagram stops connecting", inBrowser, async (t) => {
+  const { page, clickOn } = await openPage(t);
+  await clickOn("a");
+  const out = await page.evaluate(() => {
+    window.diagram.destroy();
+    const escape = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+    document.body.dispatchEvent(escape);
+    return {
+      taken: escape.defaultPrevented,
+      status: document.querySelectorAll("[data-excaliplant-connect-status]").length,
+      layers: window.layers(),
+      tabs: window.svg.querySelectorAll("[tabindex]").length,
+    };
+  });
+  assert.deepEqual(out, { taken: false, status: 0, layers: 0, tabs: 0 });
+});
+
+test("a moved SVG keeps working", inBrowser, async (t) => {
+  const { page, state, clickOn } = await openPage(t);
+  await clickOn("a");
+  await page.evaluate(async () => {
+    const other = document.body.appendChild(document.createElement("section"));
+    other.append(window.svg);
+    document.querySelector("main").remove();
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  await clickOn("b");
+  const out = await state();
+  assert.deepEqual(out.events, AB);
+  assert.match(out.said, /requested/, "it is still announced");
+});
+
 test("options and the SVG are checked", inBrowser, async (t) => {
   const { page } = await openPage(t, { enable: false });
   for (const [code, pattern] of [
@@ -972,14 +1269,48 @@ test("it works in a shadow root, scrolled, scaled and transformed", inBrowser, a
 });
 
 test("it works beside a highlighted path and status symbols", inBrowser, async (t) => {
-  const { page, state, clickOn } = await openPage(t, { liveStatus: true });
-  await page.evaluate(() => {
-    window.kit.highlightPath(window.svg, { nodes: ["a", "b"] });
-    window.kit.setStatus(window.svg, "web", { state: "error" });
-  });
-  await clickOn("a");
-  await clickOn("web");
-  assert.deepEqual((await state()).events, [{ from: "a", to: "web" }]);
+  for (const order of ["connect first", "path first"]) {
+    const { page, state, clickOn } = await openPage(t, { liveStatus: true, enable: false });
+    const snapshot = () => page.evaluate(() => window.svg.outerHTML);
+    await page.evaluate(() => window.kit.setStatus(window.svg, "web", { state: "error" }));
+    const before = await snapshot();
+    await page.evaluate(() => {
+      window.clear = window.kit.highlightPath(window.svg, { nodes: ["a", "b"] });
+      window.stop = window.kit.enableConnect(window.svg);
+    });
+    await clickOn("a");
+    const layers = () =>
+      page.evaluate(() =>
+        [...window.svg.children]
+          .flatMap((el) =>
+            [...el.attributes]
+              .map((a) => /^data-excaliplant-(.+)-layer$/.exec(a.name)?.[1])
+              .filter(Boolean),
+          )
+          .sort(),
+      );
+    assert.deepEqual(await layers(), ["connect", "live-status", "path"], order);
+    assert.ok((await state()).frames.includes("valid:web"), order);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          window.svg.querySelectorAll(
+            "[data-excaliplant-path-layer] [data-excaliplant-connect-mark]",
+          ).length,
+      ),
+      0,
+    );
+    await clickOn("web");
+    assert.deepEqual((await state()).events, [{ from: "a", to: "web" }], order);
+    await clickOn("a");
+    await page.evaluate((order) => {
+      const both = [window.stop, window.clear];
+      for (const end of order === "connect first" ? both : both.reverse()) end();
+    }, order);
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await layers(), ["live-status"], order);
+    assert.equal(await snapshot(), before, `${order}: nothing is left of either`);
+  }
 });
 
 test("the marks use the theme colours, light and dark", inBrowser, async (t) => {
@@ -1009,16 +1340,28 @@ test("pictures of the states", inBrowser, async (t) => {
     await page.evaluate(() => {
       window.stop = window.kit.enableConnect(window.svg, { canConnect: (from, to) => to !== "db" });
     });
-    const shot = async (name) => {
+    const shot = async (name, frames, preview) => {
+      const out = await page.evaluate(() => ({
+        frames: window.frames(),
+        preview: window.preview(),
+        // Every mark has a size on the screen.
+        drawn: [...window.svg.querySelectorAll("[data-excaliplant-connect-mark]")].every(
+          (el) => el.getBoundingClientRect().width > 0,
+        ),
+      }));
+      assert.deepEqual(out.frames, frames, `${theme} ${name}`);
+      assert.equal(out.preview, preview, `${theme} ${name}`);
+      assert.equal(out.drawn, true, `${theme} ${name}`);
       if (shots) await page.screenshot({ path: `${shots}/${theme}-${name}.png` });
     };
+    const still = ["source:a", "valid:b", "valid:dc", "valid:web"];
     const [a, b, db] = [await at("a"), await at("b"), await at("db")];
     await page.mouse.click(a.x, a.y);
     await page.mouse.move(a.x + 40, a.y + 60);
-    await shot("picked");
+    await shot("picked", still, "free");
     await page.mouse.move(b.x, b.y);
-    await shot("valid");
+    await shot("valid", [...still, "target:b"].sort(), "valid");
     await page.mouse.move(db.x, db.y);
-    await shot("refused");
+    await shot("refused", [...still, "refused:db"].sort(), "refused");
   }
 });

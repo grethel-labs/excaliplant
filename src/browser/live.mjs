@@ -34,7 +34,8 @@ export { diffScenes } from "./scene_diff.mjs";
  *   when it resolves. The outcome is `false` if a later call was shown before,
  *   or the diagram was destroyed. If the promise rejects or the result cannot
  *   be drawn, the diagram stays as it is and the outcome rejects.
- * @property {() => void} destroy Remove the SVG and unbind its hooks.
+ * @property {() => void} destroy Remove the SVG, unbind its hooks and end
+ *   `enableConnect()` on it.
  */
 
 /**
@@ -295,6 +296,9 @@ export function mountDiagram(container, result, options = {}) {
     },
     destroy() {
       destroyed = true;
+      // `enableConnect()` leaves its cleanup here. It runs before the one of the
+      // hooks, which may keep attributes that it added.
+      /** @type {any} */ (svg)[Symbol.for("excaliplant.connect")]?.();
       unbind();
       svg.remove();
     },

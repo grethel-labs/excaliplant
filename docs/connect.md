@@ -43,8 +43,10 @@ function enableConnect(svg: SVGSVGElement, options?: ConnectOptions): () => void
 ```
 
 - The returned function cancels a running action and removes everything that was
-  added: listeners, marks and attributes. Call it when the mode ends or before
-  the diagram is destroyed.
+  added: listeners, marks and attributes. Call it when the mode ends.
+  `destroy()` of a [mounted diagram](live.md) does it too. Before you remove the
+  SVG any other way, call it yourself, or the status element and listeners stay.
+  Moving the SVG keeps it working.
 - A second call on the same SVG replaces the first one.
 - `from` and `to` are the [IDs](hooks.md#logical-elements) of nodes and groups.
   Edges cannot be picked.
@@ -94,6 +96,15 @@ for connecting**. [Hooks](hooks.md) on it do not report a click and do not chang
 their selection, and links do not navigate. Hover states, tooltips, edges and the
 background behave as before. After cleanup everything does.
 
+The click that ends a mouse, pen or touch action on a node or group is taken by
+connecting even if a listener of the event, or `canConnect()`, ends or restarts
+it right then. So a host can connect once and leave the mode:
+
+```js
+const stop = enableConnect(diagram.svg);
+diagram.svg.addEventListener("excaliplant:connect", stop, { once: true });
+```
+
 To switch between this and another mode that uses clicks or drags, call the
 cleanup of one before you enable the other:
 
@@ -114,7 +125,11 @@ pans or zooms the diagram by dragging should leave such events alone
 - Every node and group gets one tab stop. One that already has it, from a hook,
   a link or the host, keeps it with its name and role. The others get
   `tabindex="0"`, `role="button"` and an `aria-label` with their text. Bind hooks
-  before you enable connecting, as `mountDiagram()` does.
+  before you enable connecting, as `mountDiagram()` does. Hooks bound later keep
+  the tab stops, names and roles they use when connecting ends.
+- While the mouse or a finger is used, the node with keyboard focus is not the
+  target. Once the keyboard is
+  used again, it is.
 - A `role="status"` element next to the SVG says, in English, where the
   connection starts and how many targets there are, when a pair is refused, when
   the action is cancelled and when it was requested. Focus on a node that is not
