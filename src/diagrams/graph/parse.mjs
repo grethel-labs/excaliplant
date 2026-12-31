@@ -663,6 +663,7 @@ function noteRule(line, ctx, reader) {
     keyword: "note",
     colors,
     parent: target?.parent ?? currentParent(ctx),
+    generated: { name: "note", owner: target?.id ?? null },
   });
   if (target) {
     const e =

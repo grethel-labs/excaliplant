@@ -30,7 +30,7 @@ export function decorate(canvas, meta) {
           ? b.x + b.w - w
           : b.x + (b.w - w) / 2;
     const y = meta.legend.v === "top" ? b.y - h - GAP : b.y + b.h + GAP;
-    canvas.group(() => {
+    const drawLegend = () => {
       canvas.rect(x, y, w, h, {
         fill: s.fill,
         stroke: s.stroke,
@@ -38,14 +38,17 @@ export function decorate(canvas, meta) {
         rounded: true,
       });
       canvas.richText(laid, x + 12, y + 10, { color: s.text, align: "left" });
-    });
+    };
+    canvas.withPart("legend", () => canvas.group(drawLegend));
     b = canvas.bounds();
   }
 
   if (meta.caption) {
     const s = roleStyle(theme, "caption");
     const laid = layoutText(meta.caption, { fontSize: s.fontSize });
-    canvas.richText(laid, b.x + (b.w - laid.width) / 2, b.y + b.h + GAP / 2, { color: s.text });
+    canvas.withPart("caption", () =>
+      canvas.richText(laid, b.x + (b.w - laid.width) / 2, b.y + b.h + GAP / 2, { color: s.text }),
+    );
     b = canvas.bounds();
   }
 
@@ -53,7 +56,9 @@ export function decorate(canvas, meta) {
     const s = roleStyle(theme, "title");
     const laid = layoutText(meta.title, { fontSize: s.fontSize });
     const y = b.y - laid.height - GAP;
-    canvas.richText(laid, b.x + (b.w - laid.width) / 2, y, { color: s.text });
+    canvas.withPart("title", () =>
+      canvas.richText(laid, b.x + (b.w - laid.width) / 2, y, { color: s.text }),
+    );
     b = canvas.bounds();
   }
 
@@ -66,10 +71,12 @@ export function decorate(canvas, meta) {
         : meta.header.align === "right"
           ? b.x + b.w - laid.width
           : b.x + (b.w - laid.width) / 2;
-    canvas.richText(laid, x, b.y - laid.height - GAP / 2, {
-      color: s.text,
-      align: meta.header.align,
-    });
+    canvas.withPart("header", () =>
+      canvas.richText(laid, x, b.y - laid.height - GAP / 2, {
+        color: s.text,
+        align: meta.header.align,
+      }),
+    );
     b = canvas.bounds();
   }
 
@@ -82,7 +89,9 @@ export function decorate(canvas, meta) {
         : meta.footer.align === "right"
           ? b.x + b.w - laid.width
           : b.x + (b.w - laid.width) / 2;
-    canvas.richText(laid, x, b.y + b.h + GAP / 2, { color: s.text, align: meta.footer.align });
+    canvas.withPart("footer", () =>
+      canvas.richText(laid, x, b.y + b.h + GAP / 2, { color: s.text, align: meta.footer.align }),
+    );
     b = canvas.bounds();
   }
 
@@ -95,16 +104,18 @@ export function decorate(canvas, meta) {
     const y = b.y - GAP - tabH;
     const w = Math.max(b.w + GAP * 2, tabW + 20);
     const h = b.h + GAP * 2 + tabH;
-    canvas.rect(x, y, w, h, { stroke: s.stroke, strokeWidth: s.strokeWidth });
-    canvas.line(
-      [
-        [x, y + tabH],
-        [x + tabW, y + tabH],
-        [x + tabW + 10, y + tabH - 10],
-        [x + tabW + 10, y],
-      ],
-      { stroke: s.stroke, strokeWidth: s.strokeWidth },
-    );
-    canvas.richText(laid, x + 12, y + 4, { color: s.text });
+    canvas.withPart("mainframe", () => {
+      canvas.rect(x, y, w, h, { stroke: s.stroke, strokeWidth: s.strokeWidth });
+      canvas.line(
+        [
+          [x, y + tabH],
+          [x + tabW, y + tabH],
+          [x + tabW + 10, y + tabH - 10],
+          [x + tabW + 10, y],
+        ],
+        { stroke: s.stroke, strokeWidth: s.strokeWidth },
+      );
+      canvas.richText(laid, x + 12, y + 4, { color: s.text });
+    });
   }
 }

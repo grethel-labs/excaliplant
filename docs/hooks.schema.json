@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "excaliplant element hook contract",
-  "description": "Excalidraw hook and tooltip metadata and serialized browser hook event details.",
+  "description": "Excalidraw element, hook and tooltip metadata and serialized browser hook event details.",
   "$ref": "#/$defs/sceneHook",
   "$defs": {
     "token": {
@@ -44,6 +44,18 @@
         "hover": { "$ref": "#/$defs/style" },
         "click": { "$ref": "#/$defs/style" }
       }
+    },
+    "sceneElement": {
+      "type": "object",
+      "required": ["kind", "id"],
+      "properties": {
+        "kind": { "enum": ["node", "group", "edge"] },
+        "id": { "type": "string" },
+        "from": { "type": "string" },
+        "to": { "type": "string" }
+      },
+      "if": { "properties": { "kind": { "const": "edge" } } },
+      "then": { "required": ["from", "to"] }
     },
     "hookEventDetail": {
       "type": "object",

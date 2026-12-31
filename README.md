@@ -287,8 +287,10 @@ both. The `alias:` selector binds a graph node or sequence participant by its
 PlantUML alias. An `element:<id>` selector targets any drawing element in any
 diagram kind, including connectors and their labels. Get that ID from
 `result.excalidraw.elements` using the same seed,
-diagram block, page and drawing order. Quote aliases that contain spaces. In raw
-diagram formats such as Ditaa and JSON, put a binding before its style lines.
+diagram block and page. The [logical element](docs/hooks.md#logical-elements) in
+`customData` tells which node, group or edge a drawing element belongs to, and
+its ID stays the same when other elements change. Quote aliases that contain
+spaces. In raw diagram formats such as Ditaa and JSON, put a binding before its style lines.
 
 ```plantuml
 @startuml

@@ -201,20 +201,53 @@ function tooltipTitle(value) {
   return `<title>${escapeXml(text)}</title>`;
 }
 
+/**
+ * Identify the node, group or edge that a primitive belongs to. Text that XML
+ * cannot represent would arrive as a different ID, so it gives no attributes.
+ * @param {any} el
+ */
+function elementAttributes(el) {
+  const element = el.customData?.excaliplantElement;
+  const edge = element?.kind === "edge";
+  if (!edge && element?.kind !== "node" && element?.kind !== "group") return "";
+  const ids = [
+    ["key", element.id],
+    ...(edge
+      ? [
+          ["from", element.from],
+          ["to", element.to],
+        ]
+      : []),
+  ];
+  let out = ` data-excaliplant-kind="${element.kind}"`;
+  for (const [name, id] of ids) {
+    if (
+      typeof id !== "string" ||
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u.test(id)
+    )
+      return "";
+    // Parsers turn literal line breaks and tabs in attributes into spaces.
+    const value = escapeXml(id).replace(/[\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`);
+    out += ` data-excaliplant-${name}="${value}"`;
+  }
+  return out;
+}
+
 /** @param {any} el @param {string} bg @param {HookVariants | undefined} hook @param {boolean} interactive */
 function renderElement(el, bg, hook, interactive) {
+  const identity = interactive ? elementAttributes(el) : "";
   const body = renderBody(el, bg);
   const opacity = el.opacity < 100 ? ` opacity="${num(el.opacity / 100)}"` : "";
   const link = typeof el.link === "string" && /^(https?:|mailto:)/i.test(el.link) ? el.link : null;
   const title = tooltipTitle(el.customData?.excaliplantTooltip);
   if (!hook && !(interactive && title))
-    return body ? wrapLink(`<g${opacity}>${title}${body}</g>`, link) : "";
+    return body ? wrapLink(`<g${identity}${opacity}>${title}${body}</g>`, link) : "";
   const geometry = interactionHitRegion(el, bg);
   if (!geometry && !body) return "";
   const hit = `<g aria-hidden="true" opacity="0" pointer-events="painted">${geometry}</g>`;
   if (!hook) {
     const visuals = `<g${opacity} pointer-events="none">${body}</g>`;
-    return `<g>${title}${wrapLink(visuals + hit, link)}</g>`;
+    return `<g${identity}>${title}${wrapLink(visuals + hit, link)}</g>`;
   }
   let variants = `<g data-excaliplant-variant="base">${body}</g>`;
   for (const state of ["hover", "click"]) {
@@ -232,7 +265,7 @@ function renderElement(el, bg, hook, interactive) {
     ? ' data-excaliplant-click-from-children="true"'
     : "";
   const clickMode = hook.button ? ' data-excaliplant-click-mode="button"' : "";
-  return `<g data-excaliplant-hook="${escapeXml(hook.name)}"${hookId}${hookClasses}${hookParent}${clickFromChildren}${clickMode} data-excaliplant-element-id="${escapeXml(el.id)}">${title}${wrapLink(visuals + hit, link)}</g>`;
+  return `<g${identity} data-excaliplant-hook="${escapeXml(hook.name)}"${hookId}${hookClasses}${hookParent}${clickFromChildren}${clickMode} data-excaliplant-element-id="${escapeXml(el.id)}">${title}${wrapLink(visuals + hit, link)}</g>`;
 }
 
 /** @param {string} body @param {string | null} link */

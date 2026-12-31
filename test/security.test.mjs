@@ -5,6 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render, preprocessText } from "../src/index.mjs";
 import { LimitError } from "../src/core/errors.mjs";
+import { maxIdLength } from "../src/core/limits.mjs";
+import { Canvas } from "../src/draw/canvas.mjs";
+import { createTheme } from "../src/draw/theme.mjs";
 import { sanitizeHookPreview } from "../src/markdown/sanitize.mjs";
 import { excalidrawToSvg } from "../src/render/svg.mjs";
 import { svgToPng } from "../src/render/png.mjs";
@@ -272,6 +275,82 @@ test("hook markers accept only valid parent names and literal opt-in values", as
   ]);
   const { sanitizeSvg } = await import("../src/markdown/index.mjs");
   assert.doesNotMatch(sanitizeSvg(svg), markers);
+});
+
+test("logical element attributes escape names and reject malformed metadata", async () => {
+  const name = `x" onload="alert(1)`;
+  const result = await render(
+    `@startuml\ncomponent [<b>&'>] as plain\ncomponent [${name}]\nplain --> [${name}]\n@enduml`,
+  );
+  const element = (el) => el.customData.excaliplantElement;
+  assert.ok(result.excalidraw.elements.some((el) => element(el).id === name));
+  const markers = / data-excaliplant-(?:kind|key|from|to)="[^"]*"/g;
+  const svg = await result.toSvg({ interactive: true, embedFont: false });
+  assert.doesNotMatch(svg.replace(markers, "").replace(/>[^<]*</g, "><"), /onload/);
+  assert.match(svg, / data-excaliplant-key="x&quot; onload=&quot;alert\(1\)"/);
+  const { sanitizeSvg } = await import("../src/markdown/index.mjs");
+  assert.doesNotMatch(sanitizeSvg(svg), /data-excaliplant-|onload="/);
+
+  // Imported documents carry arbitrary metadata.
+  const doc = result.toJSON();
+  const valid = { kind: "edge", id: "a\n<b>", from: "a", to: "b" };
+  const hostile = [
+    ...[null, "node", [], { kind: '" onload="alert(1)', id: "a" }, { kind: "__proto__", id: "a" }],
+    ...[{ kind: "node" }, { kind: "node", id: { toString: () => "a" } }, { kind: "node", id: 1 }],
+    ...["\u0000", "\u001f", "\ud800", "\uffff"].map((id) => ({ kind: "group", id })),
+    ...[
+      { kind: "edge", id: "a" },
+      { kind: "edge", id: "a", from: "a", to: "\u0001" },
+    ],
+  ];
+  const [template] = doc.elements;
+  doc.elements = [valid, ...hostile].map((excaliplantElement) => ({
+    ...template,
+    customData: { excaliplantElement },
+  }));
+  const imported = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+  assert.deepEqual(imported.match(/ data-excaliplant-[^>]*/g), [
+    ' data-excaliplant-kind="edge" data-excaliplant-key="a&#10;&lt;b&gt;" data-excaliplant-from="a" data-excaliplant-to="b"',
+  ]);
+});
+
+test("repeating long names cannot multiply the output", async () => {
+  const table = (name, rows) =>
+    `@startuml\nclass "short" as ${name} {\n${"+row\n".repeat(rows)}}\n@enduml`;
+  const quotes = '"'.repeat(9000);
+  const note = `note on link\n${"**x**y\n".repeat(1380)}end note`;
+  // The amount that escaping adds counts as well: `&` and `"` grow in the SVG.
+  for (const [kind, source] of [
+    ["class", table("n".repeat(15_000), 3000)],
+    ["class", table("&".repeat(19_000), 2600)],
+    ["class", table("&".repeat(15_000), 150)],
+    ["component", `@startuml\ncomponent zz\n[${quotes}] --> [${quotes}]\n${note}\n@enduml`],
+  ])
+    await assert.rejects(render(source, { kind }), LimitError);
+
+  // One long name on a few parts is fine, and scene IDs stay short.
+  const name = "&".repeat(15_000);
+  const result = await render(table(name, 2), { kind: "class", strict: true });
+  const [first] = result.excalidraw.elements;
+  assert.equal(first.customData.excaliplantElement.id, name);
+  assert.ok(result.excalidraw.elements.every((el) => el.id.length < 100));
+});
+
+test("the limit for repeated names leaves room for large diagrams", () => {
+  const canvas = new Canvas({ seed: 1, theme: createTheme("plain") });
+  const id = (n) => `com.example.${"department.".repeat(6)}n${String(n).padStart(4, "0")}`;
+  assert.ok(id(1).length >= 83);
+  /** @param {number} parts */
+  const draw = (parts) => () => {
+    for (let i = 0; i < parts; i++) canvas.rect(0, 0, 1, 1);
+  };
+  for (let n = 0; n < 1000; n++) canvas.withElement({ kind: "node", id: id(n) }, draw(10));
+  for (let n = 0; n < 3000; n++) {
+    const [from, to] = [id(n % 1000), id((n * 7) % 1000)];
+    canvas.withElement({ kind: "edge", id: `${from}->${to}#1`, from, to }, draw(5));
+  }
+  assert.ok(canvas.metadataLength > 5_000_000);
+  assert.ok(canvas.metadataLength < maxIdLength(canvas.elements.length) / 2);
 });
 
 test("SVG tooltips escape markup and replace invalid XML characters", async () => {

@@ -5,8 +5,9 @@
  */
 
 import { THEMES, themeColor } from "./theme.mjs";
-import { seededRandom, idFactory } from "../core/hash.mjs";
+import { boundedToken, idSegment, seededRandom, stableHash32 } from "../core/hash.mjs";
 import { LimitError } from "../core/errors.mjs";
+import { maxIdLength } from "../core/limits.mjs";
 import { layoutText, LINE_HEIGHT } from "../layout/measure.mjs";
 import { TRANSPARENT } from "../syntax/color.mjs";
 
@@ -58,6 +59,23 @@ export const NATIVE_HEADS = new Set([
 /** @typedef {import("../syntax/hooks.mjs").Hook} Hook */
 /** @typedef {import("../syntax/hooks.mjs").Tooltip} Tooltip */
 /** @typedef {{ parent: HookOwner | null }} HookOwner */
+
+/**
+ * The node, group or edge that primitives belong to. Every such primitive
+ * carries it as `customData.excaliplantElement`.
+ * @typedef {object} LogicalElement
+ * @property {"node" | "group" | "edge"} kind
+ * @property {string} id Author ID. Nodes and groups share one ID space, edges have their own.
+ * @property {string} [from] ID of the node or group where an edge starts.
+ * @property {string} [to] ID of the node or group where an edge ends.
+ */
+
+/**
+ * Source of scene IDs: a prefix with its own running part number, and what
+ * repeating the element on a primitive costs.
+ * @typedef {{ prefix: string, parts: number, element: LogicalElement | null, metadataLength: number }} IdScope
+ */
+
 /** @typedef {Pick<Hook, "name" | "id" | "clickFromChildren" | "clickMode" | "hover" | "click"> & { classes?: string[], parent?: string }} SceneHook */
 /** @typedef {{ hook: Hook, data: SceneHook, owner?: HookOwner }} BoundHook */
 
@@ -114,8 +132,19 @@ export class Canvas {
   constructor(options) {
     this.theme = options.theme;
     this.random = seededRandom(options.seed);
-    this.nextId = idFactory(String(options.seed));
     this.maxElements = options.maxElements ?? 200_000;
+    /** Length of the metadata repeated on the primitives so far. */
+    this.metadataLength = 0;
+    /** @type {IdScope} */
+    this.rootScope = {
+      prefix: `${stableHash32(String(options.seed)).toString(36)}-`,
+      parts: 0,
+      element: null,
+      metadataLength: 0,
+    };
+    this.scope = this.rootScope;
+    /** @type {Map<string, IdScope>} */
+    this.scopes = new Map();
     /** @type {any[]} */
     this.elements = [];
     /** @type {string[]} */
@@ -138,8 +167,67 @@ export class Canvas {
   }
 
   /** @returns {number} */
-  seed() {
-    return Math.floor(this.random() * 2 ** 31);
+  seed(random = this.random) {
+    return Math.floor(random() * 2 ** 31);
+  }
+
+  /** @returns {string} The next scene ID of the current scope. */
+  nextId() {
+    return `${this.scope.prefix}${(this.scope.parts++).toString(36)}`;
+  }
+
+  /**
+   * Draw primitives of a node, group or edge. Their IDs and stroke seeds depend
+   * on the render seed, the element and their part number within it, so other
+   * elements can come and go without changing them. Repeated calls for one
+   * element continue its part numbers.
+   * @template T
+   * @param {LogicalElement} element
+   * @param {() => T} draw
+   * @param {string} [token] Scene ID token, when `element.id` alone is ambiguous.
+   * @returns {T}
+   */
+  withElement(
+    element,
+    draw,
+    token = boundedToken(`${element.kind === "edge" ? "k" : "n"}-${idSegment(element.id)}`),
+  ) {
+    const { id, from = "", to = "" } = element;
+    const length = writtenLength(id) + writtenLength(from) + writtenLength(to);
+    return this.#inScope(`${this.rootScope.prefix}${token}-`, element, length, draw);
+  }
+
+  /**
+   * Number the primitives drawn by `draw` separately, so that an optional or
+   * variable part does not shift the IDs of what follows it.
+   * @template T
+   * @param {string} name Two or more letters, unique within the element or the diagram.
+   * @param {() => T} draw
+   * @returns {T}
+   */
+  withPart(name, draw) {
+    const { prefix, element, metadataLength } = this.scope;
+    return this.#inScope(`${prefix}${name}-`, element, metadataLength, draw);
+  }
+
+  /**
+   * @template T
+   * @param {string} prefix
+   * @param {LogicalElement | null} element
+   * @param {number} metadataLength
+   * @param {() => T} draw
+   * @returns {T}
+   */
+  #inScope(prefix, element, metadataLength, draw) {
+    const outer = this.scope;
+    const parts = this.scopes.get(prefix) ?? { prefix, parts: 0, element, metadataLength };
+    this.scopes.set(prefix, parts);
+    this.scope = parts;
+    try {
+      return draw();
+    } finally {
+      this.scope = outer;
+    }
   }
 
   /**
@@ -318,8 +406,16 @@ export class Canvas {
       throw new LimitError(`Diagram exceeds ${this.maxElements} drawing elements`);
     }
     const t = this.theme;
+    const { element, metadataLength } = this.scope;
+    this.metadataLength += metadataLength;
+    if (this.metadataLength > maxIdLength(this.elements.length))
+      throw new LimitError("The names of nodes and edges are too long to repeat on every part");
+    const id = this.nextId();
+    // The root scope keeps one shared sequence. Other scopes depend on the ID alone.
+    const random = this.scope === this.rootScope ? this.random : seededRandom(stableHash32(id));
+    /** @type {any} */
     const el = {
-      id: this.nextId(),
+      id,
       type,
       x: round(x),
       y: round(y),
@@ -336,14 +432,15 @@ export class Canvas {
       groupIds: [...this.groupStack].reverse(),
       frameId: null,
       roundness: null,
-      seed: this.seed(),
+      seed: this.seed(random),
       version: 1,
-      versionNonce: this.seed(),
+      versionNonce: this.seed(random),
       isDeleted: false,
       boundElements: null,
       updated: 1,
       link: style.link || null,
       locked: false,
+      ...(element && { customData: { excaliplantElement: element } }),
     };
     this.elements.push(el);
     this.byId.set(el.id, el);
@@ -574,7 +671,8 @@ export class Canvas {
       autoResize: true,
       lineHeight: LINE_HEIGHT,
     });
-    if (opts.bold || opts.italic) el.customData = { bold: !!opts.bold, italic: !!opts.italic };
+    if (opts.bold || opts.italic)
+      el.customData = { ...el.customData, bold: !!opts.bold, italic: !!opts.italic };
     return el.id;
   }
 
@@ -675,6 +773,15 @@ export class Canvas {
       e.y = round(e.y + dy);
     }
   }
+}
+
+/**
+ * Upper bound for the length of an ID in the JSON scene and as an SVG attribute.
+ * @param {string} id
+ */
+function writtenLength(id) {
+  const escapedInXml = id.match(/[&<>"'\t\n\r]/g)?.length ?? 0;
+  return Math.max(JSON.stringify(id).length, id.length + escapedInXml * 5);
 }
 
 /** @param {number} n */

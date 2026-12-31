@@ -116,6 +116,11 @@ const RULES = [
       shape: "diamond",
       role: "decision",
       keyword: "if",
+      // A chain of decisions belongs to the activity in front of it.
+      generated: {
+        name: "if",
+        owner: ctx.last?.generated ? ctx.last.generated.owner : (ctx.last?.id ?? null),
+      },
     });
     d.data.round = true;
     d.data.ports = "decision";

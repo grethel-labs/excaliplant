@@ -814,3 +814,28 @@ test("worker client restarts a hanging worker and drops superseded renders", asy
     globalThis.Worker = saved;
   }
 });
+
+test("a combined project keeps the elements of its diagrams apart", async () => {
+  const { combineProject } = await import("../site/playground/project.mjs");
+  const source = "@startuml\n@hook #open alias:web\ncomponent web\nweb --> api\n@enduml";
+  const [first, second] = await Promise.all(
+    ["first", "second"].map(async (seed) => (await render(source, { seed })).excalidraw),
+  );
+  const combined = combineProject([first, second], { limits: { maxElements: 1000 } });
+  const logical = combined.elements.map((el) => el.customData?.excaliplantElement).filter(Boolean);
+  const names = ["web", "api", "web->api#1"];
+  assert.deepEqual(
+    new Set(logical.map(({ id }) => id)),
+    new Set([...names.map((id) => `1/${id}`), ...names.map((id) => `2/${id}`)]),
+  );
+  assert.deepEqual(logical.filter(({ kind }) => kind === "edge").at(-1), {
+    kind: "edge",
+    id: "2/web->api#1",
+    from: "2/web",
+    to: "2/api",
+  });
+  const hooked = combined.elements.filter((el) => el.customData?.excaliplantHook);
+  assert.ok(hooked.length > 0);
+  assert.ok(hooked.every((el) => el.customData.excaliplantElement.id.endsWith("/web")));
+  assert.ok(first.elements.some((el) => el.customData.excaliplantElement.id === "web"));
+});

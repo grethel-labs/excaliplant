@@ -40,6 +40,15 @@ export const DEFAULT_LIMITS = Object.freeze({
 });
 
 /**
+ * Characters of node, group and edge IDs that a scene may repeat. The IDs are
+ * on every primitive, so one very long alias could multiply the output. The
+ * fixed part leaves room for long names, the rest is about what a primitive
+ * takes anyway.
+ * @param {number} elements Number of elements that carry IDs.
+ */
+export const maxIdLength = (elements) => 8_000_000 + 512 * elements;
+
+/**
  * Budget of the process-wide graph layout cache (`diagrams/graph/elk_runner`).
  * The cache is bounded twice: by entry count and by an estimate of the memory
  * it holds, so it can never grow without limit. An entry larger than

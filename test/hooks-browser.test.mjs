@@ -75,7 +75,10 @@ async function openHookDiagram(t, source) {
   const result = await render(source, { strict: true, theme: "plain" });
   const svg = await result.toSvg({ interactive: true, padding: 0, embedFont: false });
   await page.route(url, (route) =>
-    route.fulfill({ contentType: "text/html", body: `<!doctype html><main>${svg}</main>` }),
+    route.fulfill({
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><main>${svg}</main>`,
+    }),
   );
   await page.goto(url);
   const module = await readFile(new URL("../src/browser/hooks.mjs", import.meta.url), "utf8");
@@ -85,6 +88,42 @@ async function openHookDiagram(t, source) {
   });
   return { page, result };
 }
+
+test(
+  "a browser reads the logical elements of an inline SVG back unchanged",
+  { skip: !runBrowser },
+  async (t) => {
+    const name = `Orders & "co" <b> 'x' \u00e4\ud83d\ude00`;
+    const { page, result } = await openHookDiagram(
+      t,
+      `@startdot
+digraph g {
+subgraph cluster_shop { "${name.replaceAll('"', '\\"')}"; web }
+web -> "${name.replaceAll('"', '\\"')}" [label="calls"];
+}
+@enddot`,
+    );
+    const read = await page.locator("[data-excaliplant-kind]").evaluateAll((nodes) =>
+      nodes.map(({ dataset }) => ({
+        kind: dataset.excaliplantKind,
+        id: dataset.excaliplantKey,
+        from: dataset.excaliplantFrom,
+        to: dataset.excaliplantTo,
+      })),
+    );
+    const { elements } = result.excalidraw;
+    assert.equal(read.length, elements.length);
+    assert.deepEqual(
+      read,
+      elements.map(({ customData }) => ({
+        from: undefined,
+        to: undefined,
+        ...customData.excaliplantElement,
+      })),
+    );
+    assert.ok(read.some(({ kind, to }) => kind === "edge" && to === name));
+  },
+);
 
 test(
   "inline SVG hooks combine real pointer and keyboard input with normal links",

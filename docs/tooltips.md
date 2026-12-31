@@ -20,8 +20,9 @@ such as JSON and Ditaa. Other leading lines remain diagram payload.
   containing spaces.
 - `element:` targets one Excalidraw primitive in any diagram family. Find
   its `id` in `result.excalidraw.elements` after rendering with the same
-  seed, diagram block, page and drawing order. A connector and its caption
-  have separate IDs and can carry different tooltip text.
+  seed, diagram block and page. See [logical elements](hooks.md#logical-elements)
+  for how to find it and when it changes. A connector and its caption have
+  separate IDs and can carry different tooltip text.
 
 `@tooltip`, `alias` and `element` are case-insensitive. Text is a JSON string
 literal on one source line and must contain a non-whitespace character.

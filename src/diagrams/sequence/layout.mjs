@@ -16,7 +16,7 @@ import { explicitSkinText } from "../../syntax/skin.mjs";
 /**
  * @typedef {(
  *  | { type: "head", p: Participant, x: number, y: number, w: number, h: number, text: RichLayout, textColor: string | undefined, icon: [number, number] | null, foot: boolean }
- *  | { type: "lifeline", x: number, y1: number, y2: number, gaps: [number, number][], destroyed: boolean }
+ *  | { type: "lifeline", p: Participant, x: number, y1: number, y2: number, gaps: [number, number][], destroyed: boolean }
  *  | { type: "activation", x: number, y1: number, y2: number, color: string | null }
  *  | { type: "message", points: [number, number][], text: RichLayout | null, textX: number, textY: number, arrow: import("./parse.mjs").MessageArrow, self: boolean, plate?: boolean }
  *  | { type: "note", x: number, y: number, w: number, h: number, text: RichLayout, shape: string, colors: import("../../syntax/color.mjs").ColorSpec }
@@ -514,6 +514,7 @@ export function layoutSequence(model, ctx) {
     const lifeBottom = destroyed ?? footY;
     items.unshift({
       type: "lifeline",
+      p: h.p,
       x: cx[i],
       y1: lifeTop,
       y2: lifeBottom,
