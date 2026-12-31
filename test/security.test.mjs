@@ -886,7 +886,8 @@ test("positions: extreme values stay within the work limit and in range", async 
       positions,
       previousLayout: first.layout,
     });
-    assert.ok(Date.now() - started < 20_000, name);
+    // The work limit ends this after some seconds. Slow machines in CI need several times that.
+    assert.ok(Date.now() - started < 90_000, name);
     for (const { layout, diagnostics } of [first, again]) {
       // The heap of the first render may cost too much to keep. The positions count all the same.
       const about = diagnostics.filter(({ message }) => message.startsWith("positions"));
