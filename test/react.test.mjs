@@ -148,6 +148,7 @@ for (const { version, alias, modules, skip = false } of VERSIONS) {
         contents: `import { createElement, createRef, StrictMode, version } from "react";
           import { renderToString } from "react-dom/server";
           import { Excaliplant } from "@grethel-labs/excaliplant/react";
+          if (Excaliplant.displayName !== "Excaliplant") throw new Error("displayName");
           console.error = console.warn = (...args) => { throw new Error(args.join(" ")); };
           const element = createElement(Excaliplant, {
             ref: createRef(), source: "A -> B", id: "map", className: "wide",
@@ -273,6 +274,8 @@ export function Typed({ source }: { source: string }) {
       />
       <Excaliplant source={source} options={{ block: "one", include: () => null }} />
       <Excaliplant result={null} />
+      <Excaliplant graph={null} mode="drag" />
+      <Excaliplant source={null} />
       {/* @ts-expect-error one of source, graph and result */}
       <Excaliplant source={source} graph={{ version: 1, nodes: [] }} />
       {/* @ts-expect-error nothing to show */}
@@ -428,6 +431,49 @@ async function bundle(alias) {
   return result.outputFiles[0].text;
 }
 
+/** The blocks of docs/react.md that show a worker and its component. */
+async function workerApp(alias) {
+  const blocks = [
+    ...readFileSync(file("docs/react.md"), "utf8")
+      .replaceAll("\r\n", "\n")
+      .matchAll(/^```jsx?\n(.*?)^```/gms),
+  ].map(([, code]) => code);
+  const worker = blocks.find((code) => code.startsWith("// worker.js"));
+  const component = blocks.find((code) => code.startsWith("// WorkerMap.jsx"));
+  const options = {
+    bundle: true,
+    platform: "browser",
+    format: "esm",
+    jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"development"' },
+    alias,
+    write: false,
+    logLevel: "silent",
+  };
+  const app = `import { createElement, StrictMode } from "react";
+    import { createRoot } from "react-dom/client";
+    import { WorkerMap } from "component";
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    window.show = (data) =>
+      root.render(createElement(StrictMode, null, createElement(WorkerMap, { data })));`;
+  const fromDocs = {
+    name: "docs",
+    setup(build) {
+      build.onResolve({ filter: /^component$/ }, () => ({ path: "c", namespace: "docs" }));
+      build.onLoad({ filter: /.*/, namespace: "docs" }, () => ({
+        contents: component,
+        resolveDir: root,
+        loader: "jsx",
+      }));
+    },
+  };
+  const [main, thread] = await Promise.all([
+    esbuild.build({ ...options, stdin: { contents: app, resolveDir: root }, plugins: [fromDocs] }),
+    esbuild.build({ ...options, stdin: { contents: worker, resolveDir: root } }),
+  ]);
+  return { "app.js": main.outputFiles[0].text, "worker.js": thread.outputFiles[0].text };
+}
+
 for (const { version, alias, skip = false } of VERSIONS) {
   describe(`React ${version} in a browser`, { skip: inBrowser.skip || skip }, () => {
     let browser;
@@ -444,7 +490,8 @@ for (const { version, alias, skip = false } of VERSIONS) {
     after(() => browser?.close());
 
     /** A page with the kit. It fails on errors and on warnings of React. */
-    async function open(t) {
+    /** `before` runs on the page before React is loaded. */
+    async function open(t, { before = "" } = {}) {
       const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
       t.after(() => page.close());
       const problems = [];
@@ -455,7 +502,7 @@ for (const { version, alias, skip = false } of VERSIONS) {
       });
       t.after(() => assert.deepEqual(problems, []));
       await page.setContent("<body></body>");
-      await page.addScriptTag({ content: COUNT });
+      await page.addScriptTag({ content: COUNT + before });
       await page.addScriptTag({ content: script });
       await page.evaluate((map) => {
         window.MAP = map;
@@ -796,7 +843,8 @@ for (const { version, alias, skip = false } of VERSIONS) {
           [0, []],
         ],
         last: ["none", "live off"],
-        errors: ["TypeError", "TypeError"],
+        // The wrong highlight is reported again after the render.
+        errors: ["TypeError", "TypeError", "TypeError"],
         total: 3,
       });
     });
@@ -1104,6 +1152,512 @@ for (const { version, alias, skip = false } of VERSIONS) {
       assert.deepEqual(out, { svgs: 1, recovered: [], left: 0 });
     });
 
+    test("changes of the mode keep the focus, also on a node without a hook", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        map.set({ graph: window.MAP, mode: "drag" });
+        await window.until(() => map.seen.renders.length === 1);
+        const { svg } = map.ref.current.diagram;
+        const node = svg.querySelector('[data-excaliplant-key="b"][tabindex]');
+        node.focus();
+        const focused = [];
+        for (const change of [
+          { dragOptions: { grid: 20 } },
+          { dragOptions: { grid: 20, hold: 100 } },
+          { mode: "connect" },
+          { mode: null },
+          { mode: "drag" },
+          { mode: null },
+        ]) {
+          map.set(change);
+          await window.idle();
+          focused.push(document.activeElement === node);
+        }
+        const kept = node.getAttribute("tabindex");
+        node.blur();
+        return {
+          focused,
+          kept,
+          gone: ["tabindex", "role", "aria-label"].filter((name) => node.hasAttribute(name)),
+        };
+      });
+      assert.deepEqual(out, { focused: Array(6).fill(true), kept: "0", gone: [] });
+    });
+
+    test("a new function in options does not render, and the next render calls it", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        const source = (name) => `@startuml\n!include ${name}\n@enduml`;
+        const props = (part) => ({
+          source: source("a"),
+          options: { include: () => `component ${part}` },
+          // A host that sets state after every render.
+          onRender: (result) => {
+            map.seen.renders.push(result);
+            if (map.seen.renders.length < 30) map.set(props(part));
+          },
+        });
+        map.set(props("One"));
+        await window.until(() => map.seen.renders.length >= 1);
+        await window.idle();
+        const once = [window.gate.calls.length, map.seen.renders.length];
+        const { svg } = map.ref.current.diagram;
+        const first = window.keys(svg);
+        map.set({ options: { include: () => "component Two" } });
+        await window.idle();
+        const same = window.gate.calls.length;
+        map.set({ source: source("b"), onRender: (result) => map.seen.renders.push(result) });
+        await window.until(() => map.seen.renders.length === 2);
+        return { once, first, same, second: window.keys(svg), errors: map.seen.errors.length };
+      });
+      assert.deepEqual(out, {
+        once: [1, 1],
+        first: ["One"],
+        same: 1,
+        second: ["Two"],
+        errors: 0,
+      });
+    });
+
+    test("renders for input that cannot be compared are reported once", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const warnings = [];
+        console.warn = (text) => warnings.push(text);
+        const map = window.kit.harness();
+        let renders = 0;
+        let count = 1;
+        // A new instance each time, and state set after every render.
+        const props = () => ({
+          graph: { version: 1, nodes: [{ id: "a" }] },
+          options: { own: new Set() },
+          onRender: () => {
+            if (++renders < count) map.set(props());
+          },
+        });
+        // Input that really changes is no reason to warn, however often.
+        count = 15;
+        const changing = () => ({
+          ...props(),
+          graph: { version: 1, title: String(renders), nodes: [{ id: "a" }] },
+          onRender: () => {
+            if (++renders < count) map.set(changing());
+          },
+        });
+        map.set(changing());
+        await window.until(() => renders === 15);
+        const changed = warnings.length;
+        renders = 0;
+        count = 30;
+        map.set(props());
+        await window.until(() => renders === 30);
+        return { changed, warnings };
+      });
+      assert.equal(out.changed, 0);
+      assert.equal(out.warnings.length, 1);
+      assert.match(out.warnings[0], /10 times in a row/);
+    });
+
+    test("a wrong prop is reported after onRender, so that its message stays", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        let message = null;
+        const order = [];
+        const handlers = {
+          onRender: () => {
+            order.push("render");
+            message = null;
+          },
+          onError: (error) => {
+            order.push("error");
+            message = error.message;
+          },
+        };
+        const messages = [];
+        map.set({ ...handlers, graph: window.MAP, highlight: { nodes: "wrong" } });
+        await window.until(() => order.includes("render"));
+        await window.idle();
+        messages.push(message);
+        map.set({ positions: { a: { x: 0, y: 100 } } });
+        await window.until(() => order.filter((what) => what === "render").length === 2);
+        messages.push(message);
+        map.set({ highlight: null, mode: "both", positions: { a: { x: 0, y: 200 } } });
+        await window.until(() => order.filter((what) => what === "render").length === 3);
+        messages.push(message);
+        order.length = 0;
+        map.set({ mode: null, positions: {} });
+        await window.until(() => order.includes("render"));
+        await window.idle();
+        messages.push(message);
+        return { messages, order };
+      });
+      assert.match(out.messages[0], /nodes/);
+      assert.match(out.messages[1], /nodes/);
+      assert.match(out.messages[2], /mode/);
+      assert.equal(out.messages[3], null);
+      assert.deepEqual(out.order, ["render"]);
+    });
+
+    test("onError may change the props or unmount at once", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        const errors = [];
+        map.set({
+          graph: window.MAP,
+          statuses: { a: { state: "wrong" }, b: { state: "ok" } },
+          onError: (error) => {
+            errors.push(error.name);
+            map.set({ statuses: {} });
+          },
+        });
+        await window.until(() => errors.length);
+        await window.idle();
+        const { svg } = map.ref.current.diagram;
+        const live = svg.querySelectorAll("[data-excaliplant-live-status]").length;
+
+        const other = window.kit.harness();
+        const order = [];
+        other.set({
+          graph: window.MAP,
+          highlight: { nodes: "wrong" },
+          onRender: () => order.push("render"),
+          onError: () => {
+            order.push("error");
+            other.unmount();
+          },
+        });
+        await window.until(() => order.includes("error"));
+        await window.idle();
+        return { live, errors, order, left: other.host.childNodes.length };
+      });
+      assert.deepEqual(out, {
+        live: 0,
+        errors: ["TypeError"],
+        order: ["render", "error"],
+        left: 0,
+      });
+    });
+
+    test("input that throws when it is read goes to onError", async (t) => {
+      // The development build of React 19 reads changed props itself to time them.
+      const page = await open(t, { before: "console.timeStamp = undefined;" });
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        const boom = (what) => ({
+          enumerable: true,
+          get() {
+            throw new Error(what);
+          },
+        });
+        const hostile = (what, key, rest = {}) => Object.defineProperty(rest, key, boom(what));
+        const trap = () =>
+          new Proxy(
+            {},
+            {
+              getPrototypeOf() {
+                throw new Error("proxy");
+              },
+            },
+          );
+        map.set({ graph: window.MAP });
+        await window.until(() => map.seen.renders.length === 1);
+        const { svg } = map.ref.current.diagram;
+        const messages = () => map.seen.errors.map((error) => error.message);
+        for (const change of [
+          { graph: hostile("graph", "nodes", { version: 1 }) },
+          { graph: trap() },
+          { graph: window.MAP, options: hostile("options", "theme") },
+          { options: {}, statuses: hostile("statuses", "a") },
+          { statuses: {}, highlight: hostile("highlight", "nodes") },
+          { highlight: null, mode: "drag", dragOptions: hostile("grid", "grid") },
+          { dragOptions: {}, mountOptions: trap() },
+        ]) {
+          map.set(change);
+          await window.idle();
+        }
+        const found = [...new Set(messages())];
+        const alive = svg.isConnected && map.host.querySelector("svg") === svg;
+        const before = map.seen.renders.length;
+        map.set({ mountOptions: {}, graph: { version: 1, nodes: [{ id: "z" }] } });
+        await window.until(() => map.seen.renders.length > before);
+        return { found, alive, keys: window.keys(svg) };
+      });
+      assert.deepEqual(out, {
+        found: ["graph", "proxy", "options", "statuses", "highlight", "grid"],
+        alive: true,
+        keys: ["z"],
+      });
+    });
+
+    test("props of the wrong type go to onError", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        map.set({ graph: window.MAP, statuses: {} });
+        await window.until(() => map.seen.renders.length === 1);
+        const found = [];
+        for (const change of [
+          { mode: "drag", dragOptions: { canMove: 5 } },
+          { dragOptions: {}, statuses: new Map([["a", { state: "ok" }]]) },
+          { statuses: [{ state: "ok" }] },
+          { statuses: {}, mode: "connect", connectOptions: { canConnect: 5 } },
+          { connectOptions: {}, groupsOptions: { label: 5 } },
+        ]) {
+          const before = map.seen.errors.length;
+          map.set(change);
+          map.set(change);
+          await window.idle();
+          found.push(map.seen.errors.slice(before).map((error) => error.message));
+        }
+        return found;
+      });
+      assert.deepEqual(out, [
+        ["dragOptions.canMove is a function"],
+        ["statuses is an object with statuses by ID"],
+        [],
+        ["connectOptions.canConnect is a function"],
+        ["groupsOptions.label is a function"],
+      ]);
+    });
+
+    test("a wrong input is reported once", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness({ strict: false });
+        const graph = () => ({ version: 1, nodes: [{ id: "a" }] });
+        for (let i = 0; i < 4; i++) map.set({ source: "A -> B", graph: graph() });
+        await window.idle();
+        return { errors: map.seen.errors.length, calls: window.gate.calls.length };
+      });
+      assert.deepEqual(out, { errors: 1, calls: 0 });
+    });
+
+    test("null keeps the diagram and drops the render under way", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const map = window.kit.harness();
+        const { gate } = window;
+        const graph = (id) => ({ version: 1, nodes: [{ id }] });
+        map.set({ graph: null });
+        await window.idle();
+        const empty = [gate.calls.length, document.querySelectorAll("svg").length];
+        map.set({ graph: graph("a") });
+        await window.until(() => map.seen.renders.length === 1);
+        const { svg } = map.ref.current.diagram;
+        map.set({ graph: null });
+        map.set({ graph: graph("a") });
+        await window.idle();
+        const back = gate.calls.length;
+        gate.hold = true;
+        map.set({ graph: graph("b") });
+        await window.until(() => gate.calls.at(-1)?.release);
+        map.set({ graph: null });
+        gate.calls.at(-1).release();
+        await window.idle();
+        const dropped = [window.keys(svg), map.seen.renders.length];
+        gate.hold = false;
+        map.set({ graph: graph("b") });
+        await window.until(() => map.seen.renders.length === 2);
+        return { empty, back, dropped, last: window.keys(svg), errors: map.seen.errors.length };
+      });
+      assert.deepEqual(out, {
+        empty: [0, 0],
+        back: 1,
+        dropped: [["a"], 1],
+        last: ["b"],
+        errors: 0,
+      });
+    });
+
+    test("a change of the mode right after a drop waits for its render", async (t) => {
+      const page = await open(t);
+      await page.evaluate(async () => {
+        const map = (window.map = window.kit.harness());
+        let positions = {};
+        map.set({
+          graph: window.MAP,
+          mode: "drag",
+          dragOptions: { hold: 60000 },
+          onMove: (detail) => {
+            positions = { ...positions, ...detail.positions };
+            window.gate.hold = true;
+            map.set({ positions });
+          },
+        });
+        await window.until(() => map.seen.renders.length === 1);
+        window.svg = map.ref.current.diagram.svg;
+        window.control = (id) =>
+          window.svg.querySelector(`[data-excaliplant-key="${id}"][tabindex]`);
+        window.control("b").focus();
+        window.state = () => [
+          window.svg.querySelectorAll("[data-excaliplant-drag-layer]").length > 0,
+          document.querySelectorAll("[data-excaliplant-drag-status]").length,
+          document.querySelectorAll("[data-excaliplant-connect-status]").length,
+        ];
+      });
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      const out = await page.evaluate(async () => {
+        const { map, gate } = window;
+        await window.until(() => gate.calls.at(-1)?.release);
+        const dropped = window.state();
+        map.set({ dragOptions: { hold: 60000, grid: 50 } });
+        const grid = window.state();
+        map.set({ mode: "connect" });
+        const mode = window.state();
+        gate.calls.at(-1).release();
+        await window.until(() => map.seen.renders.length === 2);
+        return { dropped, grid, mode, drawn: window.state(), errors: map.seen.errors.length };
+      });
+      assert.deepEqual(out, {
+        dropped: [true, 1, 0],
+        grid: [true, 1, 0],
+        mode: [true, 1, 0],
+        drawn: [false, 0, 1],
+        errors: 0,
+      });
+
+      // A host that does not render: the change waits as long as the element does.
+      await page.evaluate(() => {
+        window.gate.hold = false;
+        window.map.set({ mode: "drag", dragOptions: { hold: 300 }, onMove: () => {} });
+        window.control("b").focus();
+      });
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      const late = await page.evaluate(async () => {
+        window.map.set({ mode: "connect" });
+        const waiting = window.state();
+        await window.until(() => window.state()[2] === 1);
+        return { waiting, bound: window.state() };
+      });
+      assert.deepEqual(late, { waiting: [true, 1, 0], bound: [false, 0, 1] });
+    });
+
+    test("defaultLayout is the layout of the first render only", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const stored = (await window.kit.real.renderGraph(window.MAP)).layout;
+        const map = window.kit.harness();
+        map.set({ graph: window.MAP, defaultLayout: stored });
+        await window.until(() => map.seen.renders.length === 1);
+        map.set({ graph: { ...window.copy(), title: "Next" } });
+        await window.until(() => map.seen.renders.length === 2);
+        const [first, second] = window.gate.calls;
+        return [
+          first.options.previousLayout === stored,
+          second.options.previousLayout === first.result.layout,
+        ];
+      });
+      assert.deepEqual(out, [true, true]);
+    });
+
+    test("mountOptions draw the SVG, and others try again after an error", async (t) => {
+      const page = await open(t);
+      const out = await page.evaluate(async () => {
+        const background = (map) => map.host.querySelector("svg > rect")?.getAttribute("fill");
+        const red = window.kit.harness();
+        red.set({ graph: window.MAP, mountOptions: { background: "#ff0000" } });
+        await window.until(() => red.seen.renders.length === 1);
+
+        const none = window.kit.harness();
+        none.set({ graph: window.MAP, mountOptions: null });
+        await window.until(() => none.seen.renders.length + none.seen.errors.length === 1);
+
+        const map = window.kit.harness();
+        map.set({ graph: window.MAP, mountOptions: { fontUrl: "javascript:void 0" } });
+        await window.until(() => map.seen.errors.length === 1);
+        const failed = map.host.querySelectorAll("svg").length;
+        map.set({ mountOptions: { background: "#00ff00" } });
+        await window.until(() => map.seen.renders.length === 1);
+        return {
+          red: background(red),
+          none: none.seen.errors.length,
+          failed,
+          code: map.seen.errors[0].code,
+          fixed: background(map),
+        };
+      });
+      assert.deepEqual(out, {
+        red: "#ff0000",
+        none: 0,
+        failed: 0,
+        code: "INVALID_FONT_URL",
+        fixed: "#00ff00",
+      });
+    });
+
+    test("canConnect refuses a pair", async (t) => {
+      const page = await open(t);
+      await page.evaluate(async () => {
+        const map = (window.map = window.kit.harness());
+        map.set({
+          graph: window.MAP,
+          mode: "connect",
+          connectOptions: { canConnect: () => false },
+          onConnect: (detail) => map.seen.events.push(detail),
+        });
+        await window.until(() => map.seen.renders.length === 1);
+        const { svg } = map.ref.current.diagram;
+        window.control = (id) => svg.querySelector(`[data-excaliplant-key="${id}"][tabindex]`);
+        window.control("b").focus();
+      });
+      await page.keyboard.press("Enter");
+      await page.evaluate(() => window.control("c").focus());
+      await page.keyboard.press("Enter");
+      const out = await page.evaluate(() => ({
+        events: window.map.seen.events,
+        said: document.querySelector("[data-excaliplant-connect-status]").textContent,
+      }));
+      assert.deepEqual(out.events, []);
+      assert.match(out.said, /cannot be connected/);
+    });
+
+    test("the worker of docs/react.md renders on after a bad graph", async (t) => {
+      const context = await browser.newContext();
+      t.after(() => context.close());
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      const files = await workerApp(alias);
+      await page.route("https://example.test/**", (route) => {
+        const name = new URL(route.request().url()).pathname.slice(1);
+        const script = Object.hasOwn(files, name);
+        return route.fulfill({
+          contentType: script ? "text/javascript" : "text/html",
+          body: script
+            ? files[name]
+            : '<!doctype html><body><script type="module" src="/app.js"></script></body>',
+        });
+      });
+      await page.goto("https://example.test/");
+      await page.waitForFunction(() => window.show);
+      const nodes = () =>
+        page.evaluate(() => [
+          ...new Set(
+            [...document.querySelectorAll('[data-excaliplant-kind="node"]')].map(
+              (el) => el.dataset.excaliplantKey,
+            ),
+          ),
+        ]);
+      const until = (text) =>
+        page.locator(`[data-excaliplant-key="${text}"]`).first().waitFor({ timeout: 10_000 });
+      await page.evaluate(() => window.show({ version: 1, nodes: [{ id: "one" }] }));
+      await until("one");
+      await page.evaluate(() => window.show({ version: 1, nodes: 5 }));
+      await page.waitForFunction(() => document.querySelector('[role="alert"]').textContent);
+      assert.match(await page.getByRole("alert").textContent(), /GraphDataError/);
+      assert.deepEqual(await nodes(), ["one"]);
+      await page.evaluate(() => window.show({ version: 1, nodes: [{ id: "one" }, { id: "two" }] }));
+      await until("two");
+      assert.equal(await page.getByRole("alert").textContent(), "");
+      assert.deepEqual(errors, []);
+    });
+
     test("the example of docs/react.md works", async (t) => {
       const page = await open(t);
       await page.evaluate(() => window.kit.example());
@@ -1125,6 +1679,15 @@ for (const { version, alias, skip = false } of VERSIONS) {
       await page.waitForFunction(
         (before) => window.place(document.querySelector("svg"), "internet") !== before,
         before,
+      );
+      await page.getByRole("button", { name: "Reset layout" }).click();
+      await page.waitForFunction(
+        (before) => {
+          const svg = document.querySelector("svg");
+          return svg !== null && window.place(svg, "internet") === before;
+        },
+        before,
+        { timeout: 5000 },
       );
       await page.getByRole("button", { name: "Connect devices" }).click();
       await control("nas").focus();

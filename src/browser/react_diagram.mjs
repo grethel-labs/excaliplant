@@ -11,7 +11,7 @@ import { reportError } from "./gestures.mjs";
 import { enableGroups } from "./groups.mjs";
 import { mountDiagram } from "./live.mjs";
 import { highlightPath } from "./path.mjs";
-import { sameInput } from "./same_input.mjs";
+import { compareInput, isPlain, sameInput } from "./same_input.mjs";
 import { resetStatus, setStatus } from "./status.mjs";
 
 /** @typedef {import("./live.mjs").DiagramHandle} DiagramHandle */
@@ -22,16 +22,24 @@ import { resetStatus, setStatus } from "./status.mjs";
  * @typedef {object} Memory
  * @property {boolean} shown A diagram was shown.
  * @property {any} layout The layout of the diagram that was shown last.
+ * @property {boolean} [warned] The console was told about renders that are not needed.
  */
 
 /**
- * One wanted diagram.
- * @typedef {{ kind: "source" | "graph", input: unknown, options: Record<string, unknown> }
+ * One wanted diagram. `functions` are those of `options`, which are compared
+ * only by being there.
+ * @typedef {{ kind: "source" | "graph", input: unknown, options: Record<string, unknown>, functions: Map<string, Function> }
  *   | { kind: "result", document: unknown, result: any }} Request
  */
 
 /** Length of the accessible name that is taken from a title. */
 const MAX_NAME = 200;
+/** Renders in a row for input that cannot be compared, before the console says so. */
+const MANY = 10;
+/** Stands for a function in the options of a request. */
+const FUNCTION = "function";
+/** `enableDrag()` says here that a dropped element waits, see `drag.mjs`. */
+const WAITING = Symbol.for("excaliplant.drag-waiting");
 
 /** @param {any} props @returns {Request | null} `null` while there is nothing to draw. */
 function requestOf(props) {
@@ -45,7 +53,15 @@ function requestOf(props) {
     const { result } = props;
     return { kind, document: result.excalidraw ?? result, result };
   }
-  const { options, positions, collapsed, collapsible, statuses } = props;
+  const { positions, collapsed, collapsible, statuses } = props;
+  const options = { ...props.options };
+  /** @type {Map<string, Function>} */
+  const functions = new Map();
+  for (const [key, value] of Object.entries(options)) {
+    if (typeof value !== "function") continue;
+    functions.set(key, value);
+    options[key] = FUNCTION;
+  }
   return {
     kind: /** @type {"source" | "graph"} */ (kind),
     input: props[kind],
@@ -55,19 +71,23 @@ function requestOf(props) {
       collapsed,
       collapsible: collapsible === true,
       // `setStatus()` needs a place at every node.
-      liveStatus: statuses !== undefined || options?.liveStatus === true,
+      liveStatus: statuses !== undefined || options.liveStatus === true,
       previousLayout: undefined,
     },
+    functions,
   };
 }
 
 /** @param {Request | null} last @param {Request} next */
-function sameRequest(last, next) {
-  if (last?.kind !== next.kind) return false;
+function compareRequests(last, next) {
+  if (last?.kind !== next.kind) return "changed";
   // A finished result can be large. A new one is a new object.
-  if (next.kind === "result") return /** @type {any} */ (last).document === next.document;
-  const { input, options } = /** @type {any} */ (last);
-  return sameInput(input, next.input) && sameInput(options, next.options);
+  if (next.kind === "result") {
+    return /** @type {any} */ (last).document === next.document ? "same" : "changed";
+  }
+  const { input, options, functions } = /** @type {any} */ (last);
+  if (functions.size !== next.functions.size) return "changed";
+  return compareInput([input, options], [next.input, next.options]);
 }
 
 /** @param {any} result */
@@ -75,6 +95,15 @@ function titleOf(result) {
   const title = result?.model?.meta?.title;
   if (typeof title !== "string") return "";
   return title.slice(0, MAX_NAME).replace(/\s+/g, " ").trim();
+}
+
+/** A thrown value as text, to tell it from another one. @param {unknown} error */
+function describe(error) {
+  try {
+    return String(error);
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -107,8 +136,18 @@ export function createController(container, latest, memory) {
   let highlightKey = [undefined, undefined];
   /** @type {(() => void)[]} */
   const unlisten = [];
-  /** The last wrong input that was reported, so that it is reported once. */
-  let complaint = "";
+  /** @type {Request | null} The one of the diagram that is shown. */
+  let shownRequest = null;
+  /** Counted up to drop the render that is under way. */
+  let generation = 0;
+  /** Renders in a row for input that could not be compared. */
+  let uncompared = 0;
+  /** The `mountOptions` with which the diagram could not be shown. @type {{ options: unknown } | null} */
+  let unmounted = null;
+  /** What is wrong with the props, as long as it is. @type {Map<string, unknown>} */
+  const problems = new Map();
+  /** Those that were not reported yet. @type {Set<string>} */
+  let news = new Set();
 
   /** Errors of host callbacks do not stop the diagram. @param {Function | undefined} callback @param {any[]} args */
   function call(callback, ...args) {
@@ -126,12 +165,36 @@ export function createController(container, latest, memory) {
     else reportError(view, error);
   }
 
-  /** Run a step that can reject a prop. @param {() => void} step */
-  function guard(step) {
+  /** A prop is wrong. It is reported later, when the diagram is in order. @param {string} prop @param {unknown} error */
+  function note(prop, error) {
+    if (!problems.has(prop) || describe(problems.get(prop)) !== describe(error)) news.add(prop);
+    problems.set(prop, error);
+  }
+
+  /**
+   * Report what is wrong with the props. `onError` can change them or unmount,
+   * so this comes after everything else.
+   * @param {Iterable<string>} props
+   */
+  function report(props) {
+    const list = [...props];
+    news = new Set();
+    for (const prop of list) {
+      if (disposed) return;
+      if (problems.has(prop)) fail(problems.get(prop));
+    }
+  }
+
+  /** @param {string} prop @param {() => unknown} read A function of the host, or nothing. */
+  function checkFunction(prop, read) {
     try {
-      step();
+      const value = read();
+      if (value !== undefined && value !== null && typeof value !== "function") {
+        throw new TypeError(`${prop} is a function`);
+      }
+      problems.delete(prop);
     } catch (error) {
-      fail(error);
+      note(prop, error);
     }
   }
 
@@ -153,8 +216,13 @@ export function createController(container, latest, memory) {
 
   /** @param {SVGSVGElement} svg */
   function name(svg) {
-    const label = latest.current.label || title || "Diagram";
-    if (svg.getAttribute("aria-label") !== label) svg.setAttribute("aria-label", label);
+    try {
+      const label = latest.current.label || title || "Diagram";
+      if (svg.getAttribute("aria-label") !== label) svg.setAttribute("aria-label", label);
+      problems.delete("label");
+    } catch (error) {
+      note("label", error);
+    }
   }
 
   /** Stable functions that ask the props of the moment. @param {SVGSVGElement} svg */
@@ -166,7 +234,7 @@ export function createController(container, latest, memory) {
         hold: dragOptions?.hold,
         canMove: (id, kind) => {
           const ask = latest.current.dragOptions?.canMove;
-          return ask ? ask(id, kind) : true;
+          return typeof ask === "function" ? ask(id, kind) : true;
         },
       });
     }
@@ -175,7 +243,7 @@ export function createController(container, latest, memory) {
         allowSelf: connectOptions?.allowSelf,
         canConnect: (from, to) => {
           const ask = latest.current.connectOptions?.canConnect;
-          return ask ? ask(from, to) : true;
+          return typeof ask === "function" ? ask(from, to) : true;
         },
       });
     }
@@ -183,35 +251,56 @@ export function createController(container, latest, memory) {
     return null;
   }
 
+  /** @param {SVGSVGElement} svg */
+  function bindGroups(svg) {
+    try {
+      const wanted = latest.current.collapsible === true;
+      if (wanted === Boolean(stopGroups)) return;
+      stopGroups?.();
+      stopGroups = null;
+      problems.delete("collapsible");
+      if (!wanted) return;
+      stopGroups = enableGroups(svg, {
+        label: (group) => {
+          const label = latest.current.groupsOptions?.label;
+          return (typeof label === "function" && label(group)) || "";
+        },
+      });
+    } catch (error) {
+      note("collapsible", error);
+    }
+  }
+
   /**
    * Features stay bound through updates. They are bound again only if what they
    * were enabled with changes, so that focus stays.
    * @param {SVGSVGElement} svg
    */
-  function bindFeatures(svg) {
-    const { mode, collapsible, dragOptions, connectOptions } = latest.current;
-    if ((collapsible === true) !== Boolean(stopGroups)) {
-      stopGroups?.();
-      stopGroups = null;
-      if (collapsible === true) {
-        guard(() => {
-          stopGroups = enableGroups(svg, {
-            label: (group) => latest.current.groupsOptions?.label?.(group) ?? "",
-          });
-        });
-      }
+  function bindMode(svg) {
+    try {
+      const { mode, dragOptions, connectOptions } = latest.current;
+      const key =
+        mode === "drag"
+          ? [mode, dragOptions?.grid, dragOptions?.hold]
+          : mode === "connect"
+            ? [mode, connectOptions?.allowSelf]
+            : [mode ?? undefined];
+      if (sameInput(key, modeKey)) return;
+      // A dropped element waits for its render with the binding that dropped it.
+      const later = () => {
+        if (disposed) return;
+        bindMode(svg);
+        report(news);
+      };
+      if (/** @type {any} */ (svg)[WAITING]?.(later)) return;
+      modeKey = key;
+      problems.delete("mode");
+      stopMode?.();
+      stopMode = null;
+      stopMode = enableMode(svg);
+    } catch (error) {
+      note("mode", error);
     }
-    const key =
-      mode === "drag"
-        ? [mode, dragOptions?.grid, dragOptions?.hold]
-        : mode === "connect"
-          ? [mode, connectOptions?.allowSelf]
-          : [mode ?? undefined];
-    if (sameInput(key, modeKey)) return;
-    modeKey = key;
-    stopMode?.();
-    stopMode = null;
-    guard(() => (stopMode = enableMode(svg)));
   }
 
   /**
@@ -220,59 +309,92 @@ export function createController(container, latest, memory) {
    *   that have one in the scene.
    */
   function applyStatuses(svg, all) {
-    const wanted = new Map(
-      Object.entries(latest.current.statuses ?? {}).filter(([, value]) => value !== undefined),
-    );
+    /** @type {Map<string, any>} */
+    let wanted;
+    try {
+      const given = latest.current.statuses ?? {};
+      if (!isPlain(given)) throw new TypeError("statuses is an object with statuses by ID");
+      wanted = new Map(Object.entries(given).filter(([, value]) => value !== undefined));
+      problems.delete("statuses");
+    } catch (error) {
+      note("statuses", error);
+      return;
+    }
     for (const id of statuses.keys()) {
       if (wanted.has(id)) continue;
       resetStatus(svg, id);
       statuses.delete(id);
+      problems.delete(`statuses.${id}`);
     }
     for (const [id, value] of wanted) {
-      if (!all && statuses.has(id) && sameInput(statuses.get(id), value)) continue;
-      statuses.set(id, value);
-      guard(() => setStatus(svg, id, value));
+      try {
+        if (!all && statuses.has(id) && sameInput(statuses.get(id), value)) continue;
+        statuses.set(id, value);
+        problems.delete(`statuses.${id}`);
+        setStatus(svg, id, value);
+      } catch (error) {
+        note(`statuses.${id}`, error);
+      }
     }
   }
 
   /** `highlightPath()` follows updates itself. @param {SVGSVGElement} svg */
   function applyHighlight(svg) {
-    const { highlight, highlightOptions } = latest.current;
-    const key = [highlight ?? undefined, highlightOptions];
-    if (sameInput(key, highlightKey)) return;
-    highlightKey = key;
-    if (!highlight) {
-      clearHighlight?.();
-      clearHighlight = null;
-      return;
+    try {
+      const { highlight, highlightOptions } = latest.current;
+      const key = [highlight ?? undefined, highlightOptions];
+      if (sameInput(key, highlightKey)) return;
+      highlightKey = key;
+      problems.delete("highlight");
+      if (!highlight) {
+        clearHighlight?.();
+        clearHighlight = null;
+        return;
+      }
+      // A wrong path or options throw before the shown highlight is replaced.
+      clearHighlight = highlightPath(svg, highlight, highlightOptions);
+    } catch (error) {
+      note("highlight", error);
     }
-    // A wrong path or options throw before the shown highlight is replaced.
-    guard(() => (clearHighlight = highlightPath(svg, highlight, highlightOptions)));
   }
 
   /** @param {boolean} updated */
   function apply(updated) {
+    checkFunction("dragOptions.canMove", () => latest.current.dragOptions?.canMove);
+    checkFunction("connectOptions.canConnect", () => latest.current.connectOptions?.canConnect);
+    checkFunction("groupsOptions.label", () => latest.current.groupsOptions?.label);
     if (!diagram) return;
     const { svg } = diagram;
     name(svg);
-    bindFeatures(svg);
+    bindGroups(svg);
+    bindMode(svg);
     applyStatuses(svg, updated);
     applyHighlight(svg);
   }
 
-  /** @param {any} result */
-  async function show(result) {
+  /** @param {Request} request @param {any} result */
+  async function show(request, result) {
     if (!diagram) {
-      diagram = mountDiagram(container, result, latest.current.mountOptions);
+      const options = latest.current.mountOptions;
+      try {
+        diagram = mountDiagram(container, result, options ?? undefined);
+      } catch (error) {
+        unmounted = { options };
+        throw error;
+      }
       listen(diagram.svg);
     } else if (!(await diagram.update(result)) || disposed) {
       return;
     }
+    shownRequest = request;
     memory.shown = true;
     memory.layout = result.layout ?? null;
     title = titleOf(result);
     apply(true);
+    if (disposed) return;
     call(latest.current.onRender, result, diagram);
+    // Also what was reported before: `onRender` may have cleared its message.
+    report(problems.keys());
   }
 
   /** @param {Request} request */
@@ -285,10 +407,16 @@ export function createController(container, latest, memory) {
     const run = /** @type {(input: any, options: any) => Promise<unknown>} */ (
       request.kind === "source" ? render : renderGraph
     );
-    return run(request.input, {
-      ...request.options,
-      previousLayout: memory.shown ? memory.layout : latest.current.defaultLayout,
-    });
+    const options = { ...request.options };
+    // The function of the moment, so that a new one does not render by itself.
+    for (const [key, given] of request.functions) {
+      options[key] = (/** @type {any[]} */ ...args) => {
+        const now = /** @type {any} */ (latest.current).options?.[key];
+        return (typeof now === "function" ? now : given)(...args);
+      };
+    }
+    options.previousLayout = memory.shown ? memory.layout : latest.current.defaultLayout;
+    return run(request.input, options);
   }
 
   /**
@@ -298,20 +426,46 @@ export function createController(container, latest, memory) {
   async function pump() {
     if (busy) return;
     busy = true;
-    // In StrictMode React disposes of a new controller at once.
-    await null;
     while (waiting && !disposed) {
       const next = waiting;
+      const wanted = generation;
       waiting = null;
       try {
         const result = await draw(next);
         if (disposed) break;
-        await show(result);
+        if (wanted === generation) await show(next, result);
       } catch (error) {
-        if (!disposed) fail(error);
+        if (!disposed && wanted === generation) fail(error);
       }
     }
     busy = false;
+  }
+
+  /**
+   * Ask for a render if the props want another diagram.
+   * @param {Request | null} next
+   */
+  function request(next) {
+    if (!next) {
+      // Nothing new: what is shown stays, and a render under way is dropped.
+      waiting = null;
+      if (requested !== shownRequest) generation++;
+      requested = shownRequest;
+      return;
+    }
+    const difference = compareRequests(requested, next);
+    if (difference === "same") return;
+    uncompared = difference === "unknown" ? uncompared + 1 : 0;
+    if (uncompared === MANY && !memory.warned) {
+      memory.warned = true;
+      view.console.warn(
+        `<Excaliplant> rendered ${MANY} times in a row for input that it cannot compare, ` +
+          "such as a new instance of a class in graph or options. Keep it between renders.",
+      );
+    }
+    requested = next;
+    waiting = next;
+    pump();
   }
 
   return {
@@ -322,22 +476,26 @@ export function createController(container, latest, memory) {
     /** Follow the props of the last commit. */
     sync() {
       if (disposed) return;
-      /** @type {Request | null} */
-      let next = null;
+      /** @type {Request | null | undefined} `undefined` if the input is wrong. */
+      let next;
       try {
         next = requestOf(latest.current);
-        complaint = "";
+        // Other options can show what could not be shown.
+        if (unmounted && !sameInput(unmounted.options, latest.current.mountOptions)) {
+          unmounted = null;
+          requested = null;
+        }
+        problems.delete("input");
       } catch (error) {
-        const text = String(error);
-        if (text !== complaint) fail(error);
-        complaint = text;
+        note("input", error);
       }
       apply(false);
-      if (next && !sameRequest(requested, next)) {
-        requested = next;
-        waiting = next;
-        pump();
+      try {
+        if (next !== undefined) request(next);
+      } catch (error) {
+        note("input", error);
       }
+      report(news);
     },
 
     /** Remove the diagram and everything that was added to the page. */

@@ -64,7 +64,7 @@ import { createController } from "./react_diagram.mjs";
 /**
  * PlantUML source, rendered in the browser.
  * @typedef {object} SourceProps
- * @property {string} source
+ * @property {string | null} source `null` while there is nothing new to show.
  * @property {never} [graph]
  * @property {never} [result]
  * @property {Omit<ApiOptions, OwnOptions>} [options] Options of `render()`.
@@ -77,7 +77,7 @@ import { createController } from "./react_diagram.mjs";
 /**
  * Graph data, rendered in the browser.
  * @typedef {object} GraphProps
- * @property {GraphData} graph
+ * @property {GraphData | null} graph `null` while there is nothing new to show.
  * @property {never} [source]
  * @property {never} [result]
  * @property {Omit<GraphOptions, OwnOptions>} [options] Options of `renderGraph()`.
@@ -92,7 +92,7 @@ import { createController } from "./react_diagram.mjs";
  * another diagram.
  * @typedef {object} ResultProps
  * @property {Scene | null} result A render result or its Excalidraw document.
- *   `null` while there is none yet.
+ *   `null` while there is nothing new to show.
  * @property {never} [source]
  * @property {never} [graph]
  * @property {never} [options]
@@ -185,10 +185,13 @@ function Component(props, ref) {
   return createElement("div", { ...attributes, ref: container });
 }
 
+const Forwarded = forwardRef(Component);
+Forwarded.displayName = "Excaliplant";
+
 /**
  * Show a diagram and keep it up to date with the props. It renders nothing on
  * the server except the empty container.
  * @type {(props: ExcaliplantProps & import("react").RefAttributes<ExcaliplantRef>) => import("react").ReactElement}
  * @public
  */
-export const Excaliplant = /** @type {any} */ (forwardRef(Component));
+export const Excaliplant = /** @type {any} */ (Forwarded);

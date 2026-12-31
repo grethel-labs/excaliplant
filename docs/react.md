@@ -45,15 +45,25 @@ export function NetworkMap() {
   const [mode, setMode] = useState("drag");
   const [selected, setSelected] = useState(null);
   const [problem, setProblem] = useState(null);
+  const [layoutVersion, setLayoutVersion] = useState(0);
 
   return (
     <>
+      <button
+        onClick={() => {
+          setPositions({});
+          setLayoutVersion((version) => version + 1);
+        }}
+      >
+        Reset layout
+      </button>
       <button onClick={() => setMode(mode === "drag" ? "connect" : "drag")}>
         {mode === "drag" ? "Connect devices" : "Move devices"}
       </button>
       <p role="alert">{problem}</p>
       <p>{selected ? `Selected: ${selected}` : "Click a device"}</p>
       <Excaliplant
+        key={layoutVersion}
         label="Office network"
         style={{ overflow: "auto" }}
         graph={data}
@@ -93,6 +103,11 @@ Give exactly one of these props.
 The options `positions`, `collapsed`, `previousLayout` and `collapsible` are not
 part of `options`: the first two and `collapsible` are props, and the component
 passes the layout itself.
+
+`source`, `graph` and `result` can be `null`, which means that there is nothing
+new to show, for example while data loads. The shown diagram stays as it is, and a
+render for an earlier input that is still under way is dropped. Without a first
+diagram the container is empty. To remove a diagram, do not render the component.
 
 ## Props
 
@@ -160,8 +175,36 @@ The layout is different: the component passes the `layout` of the shown diagram 
 To keep it between visits, store `result.layout` in `onRender` and pass it as
 `defaultLayout`.
 
-To show a diagram that has nothing to do with the last one, give the component
-another `key`. It starts again, without the old layout.
+### Reset the layout
+
+Removing an entry of `positions` does not move the element back: it stays where it
+is until something needs the room, because the last layout is passed on. To let
+the layout engine place everything again, render without the old layout. Give the
+component another `key`, remove the positions and, if you store a layout, stop
+passing it as `defaultLayout`:
+
+```jsx
+<button
+  onClick={() => {
+    setPositions({});
+    setStoredLayout(null);
+    setLayoutVersion((version) => version + 1);
+  }}
+>
+  Reset layout
+</button>
+<Excaliplant
+  key={layoutVersion}
+  graph={data}
+  positions={positions}
+  defaultLayout={storedLayout}
+  onRender={(result) => setStoredLayout(result.layout)}
+/>
+```
+
+The new component starts with an empty container, so the focus and the zoom of the
+old diagram are gone. Another `key` is also the way to show a diagram that has
+nothing to do with the last one.
 
 ## When it renders
 
@@ -177,12 +220,19 @@ it renders still shows each finished render.
 Props are compared **by value** for plain JSON data: arrays item by item, plain
 objects key by key in any order, dates by their time. So a new but equal object,
 such as `positions={{ ...stored }}` or `options={{ theme: "dark" }}`, does not
-render. A key that is `undefined` is like a missing one. Everything else, such as
-functions and instances of classes in `options` (`include`, `registry`), is
-compared by identity: keep them outside of the component or in `useCallback`.
-Do not change objects that you have passed, as usual in React. The comparison
-reads at most one million values; a larger input counts as changed every time, so
-memoize it.
+render. A key that is `undefined` is like a missing one. Do not change objects
+that you have passed, as usual in React.
+
+A function in `options`, such as `include`, can be inline: a new one does not
+render, and the next render calls it. To render because it answers differently,
+change another prop or the `key`.
+
+Instances of classes, such as a `registry` of your own, and functions deeper
+inside can only be compared by identity. So can inputs of more than one million
+values, which count as changed every time. Keep them between renders, with
+`useMemo` or outside of the component: together with an `onRender` that sets state,
+a new instance each time renders without end. The component warns in the console,
+once, after ten renders in a row for input that it could not compare.
 
 A `result` is compared by identity of its document.
 
@@ -195,7 +245,9 @@ connecting, as [described](connect.md#clicks-hooks-and-links).
 
 Features stay bound through updates, and keyboard focus stays with them. They are
 bound again only if `mode`, `dragOptions.grid`, `dragOptions.hold` or
-`connectOptions.allowSelf` changes. The functions (`canMove`, `canConnect`,
+`connectOptions.allowSelf` changes, which keeps the focus too. Right after a drop
+such a change waits until the move is drawn, at the latest after
+`dragOptions.hold`, so that the element does not jump back. The functions (`canMove`, `canConnect`,
 `label`) are read when they are needed, so they can be inline. `canMove` is asked
 when the mode starts, after each update and when a move starts. An element that
 becomes movable without an update gets its tab stop with the next one.
@@ -215,7 +267,12 @@ hides: give the group the status that it shall show.
 ## Errors
 
 If a render fails, or a prop is wrong, the last diagram stays and `onError` gets
-the error. The next changed input is rendered again. Equal input is not retried.
+the error. The next changed input is rendered again. Equal input is not retried,
+except that other `mountOptions` try again if no diagram could be shown.
+
+A prop that stays wrong, such as a status, a path or a function that is none, is
+reported again after each `onRender`, so that an `onRender` that clears a message
+does not hide it.
 Without `onError` the error goes to `reportError()`, so it shows in the console
 and reaches `window.onerror`. An error before the first diagram leaves the
 container empty. Errors that your callbacks throw go to `reportError()` too, and
@@ -261,26 +318,48 @@ let layout = null;
 let queue = Promise.resolve();
 onmessage = ({ data }) => {
   queue = queue.then(async () => {
-    const result = await renderGraph(data, { previousLayout: layout });
-    layout = result.layout;
-    postMessage(result.excalidraw);
+    // Caught for every message: a rejected queue would not render anymore.
+    try {
+      const result = await renderGraph(data, { previousLayout: layout });
+      layout = result.layout;
+      postMessage({ result: result.excalidraw });
+    } catch (error) {
+      postMessage({ error: String(error) });
+    }
   });
 };
 ```
 
 ```jsx
-function WorkerMap({ data }) {
+// WorkerMap.jsx
+import { useEffect, useRef, useState } from "react";
+import { Excaliplant } from "@grethel-labs/excaliplant/react";
+
+export function WorkerMap({ data }) {
   const worker = useRef(null);
   const [result, setResult] = useState(null);
+  const [problem, setProblem] = useState(null);
   // One worker, which keeps the layout between renders.
   useEffect(() => {
     worker.current = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    worker.current.onmessage = ({ data }) => setResult(data);
+    worker.current.onmessage = ({ data }) => {
+      setProblem(data.error ?? null);
+      if (data.result) setResult(data.result);
+    };
     return () => worker.current.terminate();
   }, []);
   useEffect(() => worker.current.postMessage(data), [data]);
 
-  return <Excaliplant result={result} label="Office network" />;
+  return (
+    <>
+      <p role="alert">{problem}</p>
+      <Excaliplant
+        result={result}
+        label="Office network"
+        onError={(error) => setProblem(String(error))}
+      />
+    </>
+  );
 }
 ```
 
