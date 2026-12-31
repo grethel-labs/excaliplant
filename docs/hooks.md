@@ -178,6 +178,8 @@ labels and drawn arrowheads, with or without a hook.
 | `kind`       | `node`, `group` for a container, or `edge`.                            |
 | `id`         | ID of the element, see below.                                          |
 | `from`, `to` | Edges only: IDs of the nodes or groups at both ends, as in the source. |
+| `hidden`     | [Collapsed groups](groups.md) only: number of hidden nodes and groups. |
+| `count`      | Edges only: number of edges that a collapsed group merges into one.    |
 
 - A node or group has its PlantUML alias as ID, or its name when it has no
   alias. Nodes and groups share one set of IDs. Edge IDs are separate.
@@ -194,6 +196,8 @@ labels and drawn arrowheads, with or without a hook.
   before another note at the same node, moves the later numbers up, and removing
   one moves them down. An ID chosen by the author does not move, such as `N1` in
   `note "text" as N1`. PlantUML has no such ID for edges.
+- Collapsing a group changes no ID. An edge to something hidden has the collapsed
+  group in `from` or `to`, and merged edges have an ID such as `a->b#merged`.
 
 Graph diagrams have this metadata: class, object, use case, component,
 deployment, state, ArchiMate, Chen, DOT and legacy activity. In sequence
@@ -218,6 +222,8 @@ same data as attributes. The default SVG output does not contain them.
 | `data-excaliplant-kind`                        | `kind`       |
 | `data-excaliplant-key`                         | `id`         |
 | `data-excaliplant-from`, `data-excaliplant-to` | `from`, `to` |
+| `data-excaliplant-hidden`                      | `hidden`     |
+| `data-excaliplant-count`                       | `count`      |
 
 An ID with characters that XML cannot represent gives no attributes.
 

@@ -14,9 +14,11 @@ import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
 import { readLayout } from "../../model/layout_snapshot.mjs";
+import { tabHeight, withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
+/** @typedef {import("../../model/graph.mjs").GraphEdge} GraphEdge */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
 /** @typedef {import("../../layout/measure.mjs").RichLayout} RichLayout */
 
@@ -91,7 +93,10 @@ export function sizeGraph(model, theme, sizeNode) {
       /** @type {RichLayout[]} */
       const blocks = [];
       if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
-      if (node.label) blocks.push(layoutText(node.label, { fontSize: fs, bold: true, literal }));
+      if (node.label || node.data.toggle)
+        blocks.push(
+          withToggle(node, layoutText(node.label, { fontSize: fs, bold: true, literal })),
+        );
       if (node.description)
         blocks.push(layoutText(node.description, { fontSize: fs * 0.8, literal }));
       const textH = blocks.reduce((s, b) => s + b.height, 0);
@@ -120,14 +125,19 @@ export function sizeGraph(model, theme, sizeNode) {
     const blocks = [];
     const isNote = node.shape === "note";
     if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
-    if (node.label)
+    if (node.label || node.data.toggle)
       blocks.push(
-        layoutText(node.label, {
-          fontSize: isNote ? fs * 0.875 : fs,
-          align: isNote ? "left" : "center",
-          maxWidth: isNote ? 320 : 360,
-          literal,
-        }),
+        withToggle(
+          node,
+          layoutText(node.label, {
+            fontSize: isNote ? fs * 0.875 : fs,
+            align: isNote ? "left" : "center",
+            maxWidth: isNote ? 320 : 360,
+            // A collapsed group keeps the look of its title.
+            ...(node.data.toggle && { bold: true }),
+            literal,
+          }),
+        ),
       );
     if (node.description)
       blocks.push(
@@ -344,8 +354,9 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
  * @returns {Promise<string | null>} Why that is not possible, or null.
  */
 async function keepLayout(model, options, runtime) {
-  const { problem, origin, nodes, routes } = readLayout(runtime.previousLayout, model);
+  const { problem, origin, nodes, routes, hidden } = readLayout(runtime.previousLayout, model);
   if (problem) return problem;
+  model.hiddenLayouts = hidden;
   const failure = await arrangeGraph(model, {
     nodes,
     routes,
@@ -529,6 +540,19 @@ async function elkLayout(model, options, runtime) {
         })),
       };
     }
+    const tab = lr ? tabHeight(n) : 0;
+    if (tab)
+      // ELK spreads the lines over the whole side, but only the body is there.
+      return {
+        id: n.id,
+        width: n.width,
+        height: n.height - tab,
+        labels: [{ id: `${n.id}_tab`, text: "", width: n.width, height: tab }],
+        layoutOptions: {
+          "elk.nodeLabels.placement": "OUTSIDE V_TOP H_LEFT",
+          "elk.spacing.labelNode": "0",
+        },
+      };
     return { id: n.id, width: n.width, height: n.height };
   };
 
@@ -638,10 +662,11 @@ function applyElkLayout(model, result) {
       abs.set(c.id, { x, y });
       const node = model.nodes.get(c.id);
       if (node) {
+        const tab = model.direction === "LR" ? tabHeight(node) : 0;
         node.x = x;
-        node.y = y;
+        node.y = y - tab;
         node.width = c.width ?? node.width;
-        node.height = c.height ?? node.height;
+        node.height = c.height === undefined ? node.height : c.height + tab;
       }
       walk(c, x, y);
     }
@@ -679,5 +704,24 @@ function applyElkLayout(model, result) {
     }
   };
   nested(result);
+  if (model.direction === "LR") for (const e of model.edges) endAtOutline(e, model);
   tidyRoutes(model);
+}
+
+/**
+ * ELK got a collapsed folder without its tab. Like at every node, a line from
+ * above ends at the box around all of it.
+ * @param {GraphEdge} edge
+ * @param {GraphModel} model
+ */
+function endAtOutline({ points, from, to }, model) {
+  if (points.length < 2) return;
+  for (const [id, end, next] of /** @type {const} */ ([
+    [from, points[0], points[1]],
+    [to, points[points.length - 1], points[points.length - 2]],
+  ])) {
+    const node = model.nodes.get(id);
+    const tab = node ? tabHeight(node) : 0;
+    if (tab && next[0] === end[0] && next[1] < end[1]) end[1] -= tab;
+  }
 }

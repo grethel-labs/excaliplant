@@ -25,10 +25,14 @@ import { boundedToken, idSegment } from "../core/hash.mjs";
  * IDs are unique among nodes and groups, and among edges. When a hostile name
  * makes two readable IDs equal, the later one takes the next free number. Tokens
  * keep the names apart and need no such correction.
+ *
+ * A model with collapsed groups was identified as a whole before and keeps that
+ * result in `identity`, so an ID does not depend on what is collapsed.
  * @param {import("./graph.mjs").GraphModel} model
  * @returns {{ nodes: Map<string, Identity>, edges: Map<string, Identity> }} Both by the ID in the model.
  */
 export function identifyGraph(model) {
+  if (model.identity) return model.identity;
   const maxLength = maxIdLength(model.nodes.size + model.edges.length);
   let length = 0;
   /** Names repeat in every edge, so check the size before building an ID. @param {string[]} names */

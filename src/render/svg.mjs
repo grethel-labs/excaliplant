@@ -354,26 +354,37 @@ function elementAttributes(el) {
     const value = escapeXml(id).replace(/[\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`);
     out += ` data-excaliplant-${name}="${value}"`;
   }
+  const number = edge ? element.count : element.hidden;
+  if (Number.isSafeInteger(number) && number > 0)
+    out += ` data-excaliplant-${edge ? "count" : "hidden"}="${number}"`;
   return out;
 }
 
-const STATUS_STATES = new Set(["ok", "warning", "error", "busy", "off", "unknown"]);
+/** The marks of nodes and groups, with their states. @type {Map<unknown, Set<unknown>>} */
+const MARK_STATES = new Map([
+  ["status", new Set(["ok", "warning", "error", "busy", "off", "unknown"])],
+  ["badge", new Set()],
+  ["toggle", new Set(["expanded", "collapsed"])],
+  ["count", new Set()],
+]);
 const SLOT_COLOR = "(?:#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?|transparent)";
 const SLOT_COLORS = new RegExp(
   `^(?:${SLOT_COLOR},${SLOT_COLOR},${SLOT_COLOR};){5}${SLOT_COLOR},${SLOT_COLOR},${SLOT_COLOR}$`,
 );
 
 /**
- * The part of a status symbol or badge that a primitive is, from the scene.
+ * The part of a status symbol, a badge, or the control or number of a group
+ * that a primitive is, from the scene.
  * @param {any} el
- * @returns {{ kind: "status" | "badge", state: string | null, alt: string | null } | null}
+ * @returns {{ kind: "status" | "badge" | "toggle" | "count", state: string | null, alt: string | null } | null}
  */
 function readMark(el) {
   const mark = el.customData?.excaliplantMark;
-  if (mark?.kind !== "status" && mark?.kind !== "badge") return null;
+  const states = MARK_STATES.get(mark?.kind);
+  if (!states) return null;
   return {
     kind: mark.kind,
-    state: mark.kind === "status" && STATUS_STATES.has(mark.state) ? mark.state : null,
+    state: states.has(mark.state) ? mark.state : null,
     alt: typeof mark.alt === "string" && mark.alt.trim() ? mark.alt : null,
   };
 }
@@ -389,10 +400,13 @@ function markAttributes(el, mark) {
   let out = "";
   if (mark) {
     out += ` data-excaliplant-mark="${mark.kind}"`;
-    if (mark.state) out += ` data-excaliplant-status="${mark.state}"`;
-    out += mark.alt
-      ? ` role="img" aria-label="${escapeXml(xmlText(mark.alt))}"`
-      : ' aria-hidden="true"';
+    const isToggle = mark.kind === "toggle";
+    if (mark.state) out += ` data-excaliplant-${isToggle ? "toggle" : "status"}="${mark.state}"`;
+    const alt = mark.alt && escapeXml(xmlText(mark.alt));
+    // The control of a group is an image of its state before `enableGroups()` makes it a button.
+    if (alt && isToggle) out += ` data-excaliplant-toggle-name="${alt}"`;
+    const text = alt && isToggle ? toggleText(el, mark.state) : alt;
+    out += text ? ` role="img" aria-label="${text}"` : ' aria-hidden="true"';
   }
   const slot = el.customData?.excaliplantStatusSlot;
   if (
@@ -404,6 +418,13 @@ function markAttributes(el, mark) {
     out += ` data-excaliplant-status-slot="${num(slot.x)} ${num(slot.y)}" data-excaliplant-status-colors="${slot.colors}"`;
   }
   return out;
+}
+
+/** What the control of a group shows, in words. @param {any} el @param {string | null} state */
+function toggleText(el, state) {
+  if (state !== "collapsed") return "Expanded";
+  const hidden = el.customData.excaliplantElement?.hidden;
+  return Number.isSafeInteger(hidden) && hidden > 0 ? `Collapsed, ${hidden} hidden` : "Collapsed";
 }
 
 /** Text that XML can carry. @param {string} value */
@@ -422,7 +443,9 @@ function renderElement(el, bg, hook, interactive) {
   const opacity = el.opacity < 100 ? ` opacity="${num(el.opacity / 100)}"` : "";
   const link = typeof el.link === "string" && /^(https?:|mailto:)/i.test(el.link) ? el.link : null;
   // A status symbol or badge says what it is, not what the node around it is.
-  const title = tooltipTitle(mark ? mark.alt : el.customData?.excaliplantTooltip);
+  const title = tooltipTitle(
+    mark ? mark.kind !== "toggle" && mark.alt : el.customData?.excaliplantTooltip,
+  );
   if (!hook && !(interactive && title))
     return body ? wrapLink(`<g${identity}${opacity}>${title}${body}</g>`, link) : "";
   const geometry = interactionHitRegion(el, bg);

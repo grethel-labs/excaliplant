@@ -39,6 +39,8 @@
  *   For modules that understand `previousLayout`: the geometry for the next render.
  *   `origin` is the scene position of the layout's 0,0. A layout that keeps an
  *   earlier one returns that position as `origin` of its result.
+ * @property {typeof import("../diagrams/graph/collapse.mjs").collapseGroups} [collapse]
+ *   For modules with groups: changes a parsed model so that some of them are one node.
  */
 
 /**

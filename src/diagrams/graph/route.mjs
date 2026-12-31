@@ -13,6 +13,7 @@
  */
 
 import { segmentInBox } from "../../layout/labels.mjs";
+import { tabHeight } from "./toggle.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
@@ -170,7 +171,9 @@ export function slideRange(node, axis) {
   // clipped end still sits on a sensible part of the curve.
   if (isRound(node)) return [pos + size * 0.2, pos + size * 0.8];
   const inset = Math.min(8, size / 4);
-  return [pos + inset, pos + size - inset];
+  // Beside the tab there is nothing to end at.
+  const top = axis === 1 ? Math.max(inset, tabHeight(node) + 4) : inset;
+  return [pos + top, pos + size - inset];
 }
 
 /**

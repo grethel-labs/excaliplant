@@ -629,10 +629,14 @@ function noteRule(line, ctx, reader) {
   const onLink = /^on\s+link\b/i.exec(rest);
   if (onLink) {
     const body = text ?? readBody();
-    if (ctx.lastEdge)
-      ctx.lastEdge.label = ctx.lastEdge.label
-        ? `${ctx.lastEdge.label}\n${label(body)}`
-        : label(body);
+    const edge = ctx.lastEdge;
+    if (edge) {
+      const text = label(body);
+      // Kept apart too: a merged line shows the notes, but only a label that all have.
+      edge.data.linkNotes ??= { label: edge.label, texts: [] };
+      edge.data.linkNotes.texts.push(text);
+      edge.label = edge.label ? `${edge.label}\n${text}` : text;
+    }
     return true;
   }
   const attached = /^(left|right|top|bottom|over)?\s*(?:of\s+)?(.*?)$/i.exec(rest.trim());

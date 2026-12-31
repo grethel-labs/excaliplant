@@ -100,6 +100,7 @@ The shapes are `actor`, `agent`, `artifact`, `boundary`, `card`, `circle`,
 `action` and `port`. `package`, `folder` and `frame` are always drawn as groups.
 Groups nest at most 64 levels deep, and a parent chain must not form a cycle.
 A child can come before its group in the list.
+Groups can be [collapsed](groups.md) with the option `collapsed`.
 
 **Edges** need `from` and `to`, the IDs of two nodes or groups.
 

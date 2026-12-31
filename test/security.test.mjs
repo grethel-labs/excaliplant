@@ -681,6 +681,133 @@ test("layout snapshots: misleading geometry stays within the work limit", async 
   }
 });
 
+const HOSTILE_GROUPS = `@startuml
+component constructor
+package __proto__ {
+  component toString
+  package "<b>x</b>" as hasOwnProperty {
+    component b
+  }
+  toString --> b
+}
+constructor --> toString : calls
+constructor --> b : calls
+@enduml`;
+
+test("collapsed groups: the list is data, whatever it names", async () => {
+  const options = { kind: "component", strict: true };
+  const fresh = await render(HOSTILE_GROUPS, options);
+  const closed = await render(HOSTILE_GROUPS, {
+    ...options,
+    previousLayout: fresh.layout,
+    collapsed: ["__proto__"],
+  });
+  assert.deepEqual(closed.diagnostics, []);
+  assert.deepEqual(Object.keys(closed.layout.nodes).sort(), ["__proto__", "constructor"]);
+  assert.deepEqual(Object.keys(closed.layout.collapsed), ["__proto__"]);
+  const previousLayout = JSON.parse(JSON.stringify(closed.layout));
+  const inner = await render(HOSTILE_GROUPS, {
+    ...options,
+    previousLayout,
+    collapsed: ["hasOwnProperty"],
+  });
+  assert.deepEqual(inner.diagnostics, []);
+  assert.deepEqual(Object.keys(inner.layout.collapsed), ["hasOwnProperty"]);
+
+  let calls = 0;
+  const trap = { toString: () => (calls++, "__proto__") };
+  /** @type {[string, any, RegExp][]} */
+  const ignored = [
+    ["text", "__proto__", /^collapsed was not used: it is not an array of IDs$/],
+    ["an object", { length: 1, 0: "__proto__" }, /it is not an array of IDs$/],
+    ["a set", new Set(["__proto__"]), /it is not an array of IDs$/],
+    ["a number", [1], /every ID must be a string$/],
+    ["an object as ID", [trap], /every ID must be a string$/],
+    ["holes", Array(3), /every ID must be a string$/],
+    ["a huge list", Array(1e7), /it has more than \d+ IDs$/],
+    ["a node", ["constructor"], /names no group of this diagram: "constructor"$/],
+    ["an inherited name", ["valueOf"], /names no group of this diagram: "valueOf"$/],
+    ["a long ID", ["\u0000<".repeat(1e6)], /names no group of this diagram: /],
+    ["many IDs", Array.from({ length: 1000 }, (_, i) => `x${i}`), / and 997 more$/],
+  ];
+  for (const [name, collapsed, message] of ignored) {
+    const result = await render(HOSTILE_GROUPS, { ...options, collapsed });
+    assert.equal(result.diagnostics.length, 1, name);
+    assert.match(result.diagnostics[0].message, message, name);
+    assert.ok(result.diagnostics[0].message.length < 500, name);
+    assert.deepEqual(result.excalidraw, fresh.excalidraw, name);
+  }
+  assert.equal(calls, 0);
+  assert.equal({}.collapsed, undefined);
+});
+
+test("collapsed groups: a snapshot with invalid content is not used", async () => {
+  const options = { kind: "component" };
+  const fresh = await render(HOSTILE_GROUPS, options);
+  const { layout } = await render(HOSTILE_GROUPS, {
+    ...options,
+    previousLayout: fresh.layout,
+    collapsed: ["__proto__"],
+  });
+  const stored = JSON.stringify(layout);
+  const entryOf = (l) => Object.getOwnPropertyDescriptor(l.collapsed, "__proto__").value;
+  const edge = Object.keys(entryOf(JSON.parse(stored)).edges)[0];
+  const back = await render(HOSTILE_GROUPS, { ...options, previousLayout: JSON.parse(stored) });
+  assert.deepEqual(back.diagnostics, []);
+  assert.deepEqual(back.excalidraw, fresh.excalidraw, "prototype names are ordinary IDs");
+
+  /** @type {[string, (entry: any, layout: any) => void][]} */
+  const cases = [
+    ["a list of groups", (_, l) => (l.collapsed = [])],
+    ["text", (_, l) => (l.collapsed = "x")],
+    ["no place", (e) => (e.at = null)],
+    ["infinite place", (e) => (e.at.x = Infinity)],
+    ["a huge number", (e) => (e.x = 1e300)],
+    ["a negative size", (e) => (e.width = -1)],
+    ["no nodes", (e) => (e.nodes = null)],
+    ["a list of nodes", (e) => (e.nodes = [])],
+    ["an object as number", (e) => (e.nodes.b.x = { valueOf: () => 1 })],
+    ["a node without content", (e) => (e.nodes.toString = null)],
+    ["a parent that is no ID", (e) => (e.nodes.b.parent = {})],
+    ["a group in itself", (e) => (e.groups.hasOwnProperty.parent = "hasOwnProperty")],
+    ["an endless title", (e) => (e.groups.hasOwnProperty.titleWidth = NaN)],
+    ["no route", (e) => (e.edges[edge].points = [])],
+    ["an endless route", (e) => (e.edges[edge].points = Array(1e6).fill([0, 0]))],
+    ["points in space", (e) => (e.edges[edge].points[0] = [0, 0, 0])],
+  ];
+  for (const [name, change] of cases) {
+    const previousLayout = JSON.parse(stored);
+    change(entryOf(previousLayout), previousLayout);
+    const result = await render(HOSTILE_GROUPS, { ...options, previousLayout });
+    assert.equal(result.diagnostics.length, 1, name);
+    assert.match(result.diagnostics[0].message, /^previousLayout was not used: /, name);
+    assert.ok(result.diagnostics[0].message.length < 200, name);
+    assert.deepEqual(result.excalidraw, fresh.excalidraw, name);
+  }
+  assert.equal(Object.prototype.x, undefined);
+});
+
+test("collapsed groups: unknown content of a snapshot costs nothing", async () => {
+  const options = { kind: "component", collapsed: ["__proto__"] };
+  const { layout: previousLayout } = await render(HOSTILE_GROUPS, { kind: "component" });
+  const first = await render(HOSTILE_GROUPS, { ...options, previousLayout });
+  const layout = JSON.parse(JSON.stringify(first.layout));
+  const entry = Object.getOwnPropertyDescriptor(layout.collapsed, "__proto__").value;
+  for (let i = 0; i < 1e5; i++) {
+    layout.collapsed[`unknown${i}`] = { nodes: "<script>" };
+    entry.nodes[`unknown${i}`] = { x: NaN };
+    entry.edges[`unknown${i}`] = null;
+  }
+  const freeze = (/** @type {any} */ value) => {
+    if (value && typeof value === "object") Object.values(Object.freeze(value)).forEach(freeze);
+    return value;
+  };
+  const result = await render(HOSTILE_GROUPS, { ...options, previousLayout: freeze(layout) });
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(result.excalidraw, first.excalidraw);
+  assert.deepEqual(result.layout, first.layout, "unknown entries are not passed on");
+});
+
 test("mcp: tool arguments cannot name files or switch on includes", async () => {
   const { createServer } = await import("../src/mcp/index.mjs");
   const server = createServer({ executor: "inline" });
@@ -1154,6 +1281,87 @@ test(
     assert.equal(out.pwned, undefined);
     assert.equal(out.images, 0);
     assert.equal(out.stroke, "darkorange");
+    assert.equal(out.polluted, null);
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "enableGroups takes hostile IDs, titles and names as data",
+  {
+    skip:
+      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || process.env.SITE_SMOKE_BROWSER
+        ? false
+        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 (or SITE_SMOKE_BROWSER) to run it",
+  },
+  async (t) => {
+    const esbuild = await import("esbuild");
+    const { fileURLToPath } = await import("node:url");
+    const { chromium } = await import("playwright-core");
+    const bundle = await esbuild.build({
+      entryPoints: [fileURLToPath(new URL("../src/browser/groups.mjs", import.meta.url))],
+      bundle: true,
+      format: "iife",
+      globalName: "kit",
+      write: false,
+      logLevel: "silent",
+    });
+    const args = ["--no-sandbox"];
+    const browser = process.env.SITE_SMOKE_BROWSER
+      ? await chromium.launch({ executablePath: process.env.SITE_SMOKE_BROWSER, args })
+      : await chromium.launch({ channel: "chrome", args }).catch(() => chromium.launch({ args }));
+    t.after(() => browser.close());
+
+    const image = "<img src=x onerror=window.pwned=1>";
+    const groups = ["__proto__", "constructor", 'a"]', image, "toString"];
+    const result = await renderGraph(
+      {
+        version: 1,
+        nodes: groups.flatMap((id, i) => [
+          { id, label: `"onfocus=window.pwned=1 ${image}`, group: true },
+          { id: `n${i}`, parent: id },
+        ]),
+      },
+      { collapsible: true, collapsed: ["__proto__", image] },
+    );
+    assert.deepEqual(result.diagnostics, []);
+    const svg = await result.toSvg({ interactive: true, embedFont: false });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setContent(`<body>${svg}</body>`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const out = await page.evaluate((image) => {
+      const svg = document.querySelector("svg");
+      const events = [];
+      svg.addEventListener("excaliplant:toggle-group", (e) => events.push(e.detail));
+      const stop = window.kit.enableGroups(svg);
+      const controls = [...svg.querySelectorAll("[aria-expanded]")];
+      const names = new Set(controls.map((el) => el.getAttribute("aria-label")));
+      for (const el of controls) el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      stop();
+      window.kit.enableGroups(svg, { label: () => `${image}" onfocus="window.pwned=1` });
+      const own = svg.querySelector("[aria-expanded]");
+      own.focus();
+      return {
+        events,
+        names: [...names].sort(),
+        own: own.getAttribute("aria-label"),
+        pwned: window.pwned,
+        images: document.querySelectorAll("img, image").length,
+        polluted: {}.collapsed ?? null,
+      };
+    }, image);
+    const byId = (a, b) => (a.id < b.id ? -1 : 1);
+    assert.deepEqual(
+      out.events.sort(byId),
+      groups.map((id) => ({ id, collapsed: id !== "__proto__" && id !== image })).sort(byId),
+    );
+    const title = `"onfocus=window.pwned=1 ${image}`;
+    assert.deepEqual(out.names, [title, `${title} (1)`]);
+    assert.equal(out.own, `${image}" onfocus="window.pwned=1`);
+    assert.equal(out.pwned, undefined);
+    assert.equal(out.images, 0);
     assert.equal(out.polluted, null);
     assert.deepEqual(errors, []);
   },

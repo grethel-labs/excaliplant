@@ -7,7 +7,13 @@
 import { extractBlocks } from "./core/source.mjs";
 import { LimitError, ParseError } from "./core/errors.mjs";
 import { resolveLimits } from "./core/limits.mjs";
-import { renderBlock, renderParsed, parseBlock, parseStructured } from "./core/pipeline.mjs";
+import {
+  groupsInBlocks,
+  renderBlock,
+  renderParsed,
+  parseBlock,
+  parseStructured,
+} from "./core/pipeline.mjs";
 import { DiagramRegistry } from "./core/registry.mjs";
 import { BUILTIN_DIAGRAMS } from "./diagrams/index.mjs";
 import { buildGraphModel, graphDataModule } from "./diagrams/graph/data.mjs";
@@ -120,7 +126,7 @@ export async function render(source, options = {}) {
 
 /**
  * Options of {@link renderGraph}: the rendering options that apply to data.
- * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "previousLayout" | "layoutCache" | "liveStatus">} GraphOptions
+ * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "previousLayout" | "collapsed" | "collapsible" | "layoutCache" | "liveStatus">} GraphOptions
  */
 
 /**
@@ -151,10 +157,12 @@ export async function renderGraph(data, options = {}) {
  */
 export async function renderAll(source, options = {}) {
   const blocks = blocksOf(source, options);
+  const registry = options.registry ?? defaultRegistry;
+  const missing = groupsInBlocks(blocks, registry, options);
   /** @type {RenderResult[]} */
   const results = [];
   for (let i = 0; i < blocks.length; i++) {
-    const out = await renderBlock(blocks[i], options.registry ?? defaultRegistry, options, i);
+    const out = await renderBlock(blocks[i], registry, options, i, missing);
     results.push(new RenderResult({ ...out, name: blocks[i].name }));
   }
   return results;

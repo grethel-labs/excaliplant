@@ -6,6 +6,8 @@
 
 import { SNAPSHOT_LIMITS } from "../core/limits.mjs";
 import { identifyGraph } from "./identity.mjs";
+import { openTables } from "./collapsed_layout.mjs";
+import { Invalid, box, coordinate, has, own, point, preview, record } from "./snapshot_values.mjs";
 
 /** @typedef {import("./graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("./graph.mjs").GraphNode} GraphNode */
@@ -44,6 +46,8 @@ import { identifyGraph } from "./identity.mjs";
  * @property {Record<string, NodeGeometry>} nodes
  * @property {Record<string, GroupGeometry>} groups
  * @property {Record<string, EdgeGeometry>} edges
+ * @property {Record<string, import("./collapsed_layout.mjs").CollapsedLayout>} [collapsed]
+ *   What collapsed groups hide, for the render that expands them. Only there when a group is collapsed.
  * @public
  */
 
@@ -89,11 +93,9 @@ export function snapshotLayout(model, origin) {
     nodes: Object.fromEntries(nodes),
     groups: Object.fromEntries(groups),
     edges: Object.fromEntries(edges),
+    ...(model.hiddenLayouts && { collapsed: model.hiddenLayouts }),
   };
 }
-
-/** Raised for a value that a snapshot cannot have. */
-class Invalid extends Error {}
 
 /**
  * Read a snapshot for the elements that `model` has. Only their IDs are looked
@@ -105,11 +107,18 @@ class Invalid extends Error {}
  *   origin: { x: number, y: number },
  *   nodes: Map<GraphNode, import("../diagrams/graph/arrange.mjs").HeldNode>,
  *   routes: Map<GraphEdge, import("../diagrams/graph/arrange.mjs").HeldRoute>,
- * }}
+ *   hidden: GraphModel["hiddenLayouts"],
+ * }} `hidden` belongs into the next snapshot.
  */
 export function readLayout(value, model) {
   /** @type {ReturnType<typeof readLayout>} */
-  const out = { problem: null, origin: { x: 0, y: 0 }, nodes: new Map(), routes: new Map() };
+  const out = {
+    problem: null,
+    origin: { x: 0, y: 0 },
+    nodes: new Map(),
+    routes: new Map(),
+    hidden: null,
+  };
   try {
     const root = record(value, "it");
     const version = own(root, "version");
@@ -132,12 +141,19 @@ export function readLayout(value, model) {
  * @param {ReturnType<typeof readLayout>} out
  */
 function readNodes(root, model, out) {
-  const tables = {
-    nodes: record(own(root, "nodes"), "nodes"),
-    groups: record(own(root, "groups"), "groups"),
-  };
-  const edges = record(own(root, "edges"), "edges");
   const ids = identifyGraph(model);
+  const tables = openTables(
+    {
+      nodes: record(own(root, "nodes"), "nodes"),
+      groups: record(own(root, "groups"), "groups"),
+      edges: record(own(root, "edges"), "edges"),
+      collapsed: own(root, "collapsed"),
+    },
+    model,
+    ids,
+  );
+  const { edges } = tables;
+  out.hidden = tables.hidden;
   const idOf = (/** @type {GraphNode} */ n) => /** @type {any} */ (ids.nodes.get(n.id)).element.id;
   const present = new Set([...ids.nodes.values()].map((i) => i.element.id));
 
@@ -216,54 +232,7 @@ function readNodes(root, model, out) {
     out.routes.set(e, {
       points: Array.from(points, (p) => point(p, where)),
       label: label === undefined || label === null ? null : box(record(label, where), where),
-      from: fromBox,
-      to: toBox,
+      ...(tables.ends.get(e.id) ?? { from: fromBox, to: toBox }),
     });
   }
-}
-
-/** @param {unknown} value @param {string} where @returns {object} */
-function record(value, where) {
-  if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Invalid(`${where} is not an object`);
-  return value;
-}
-
-/** @param {object} object @param {string} key */
-const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
-
-/** Inherited properties do not count. @param {object} object @param {string} key @returns {any} */
-const own = (object, key) => (has(object, key) ? /** @type {any} */ (object)[key] : undefined);
-
-/** @param {unknown} v @param {string} where @param {number} [least] @returns {number} */
-function finite(v, where, least = -SNAPSHOT_LIMITS.maxCoordinate) {
-  if (typeof v !== "number" || !(v >= least && v <= SNAPSHOT_LIMITS.maxCoordinate))
-    throw new Invalid(`${where} has an invalid number`);
-  return v;
-}
-
-/** @param {object} object @param {string} key @param {string} where @param {number} [least] */
-const coordinate = (object, key, where, least) => finite(own(object, key), where, least);
-
-/** @param {object} item @param {string} where @returns {import("../layout/labels.mjs").Box} */
-const box = (item, where) => ({
-  x: coordinate(item, "x", where),
-  y: coordinate(item, "y", where),
-  w: coordinate(item, "width", where, 0),
-  h: coordinate(item, "height", where, 0),
-});
-
-/** @param {unknown} p @param {string} where @returns {[number, number]} */
-function point(p, where) {
-  if (!Array.isArray(p) || p.length !== 2) throw new Invalid(`${where} has an invalid point`);
-  return [finite(p[0], where), finite(p[1], where)];
-}
-
-/** Short text of a value for a message. @param {unknown} value */
-function preview(value) {
-  const text =
-    typeof value === "string"
-      ? JSON.stringify(value)
-      : String(typeof value === "object" ? "of this kind" : value);
-  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
 }

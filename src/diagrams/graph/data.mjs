@@ -18,6 +18,7 @@ import {
   MAX_STATUS_TEXT,
   STATUS_STATES,
 } from "../../draw/status.mjs";
+import { collapseGroups } from "./collapse.mjs";
 import { drawGraph } from "./draw.mjs";
 import { layoutGraph } from "./layout.mjs";
 import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
@@ -221,6 +222,7 @@ export const graphDataModule = Object.freeze({
   layout: (model, ctx) => layoutGraph(model, ctx.theme, undefined, ctx),
   draw: (model, canvas) => drawGraph(model, canvas),
   snapshot: snapshotLayout,
+  collapse: collapseGroups,
 });
 
 /**
