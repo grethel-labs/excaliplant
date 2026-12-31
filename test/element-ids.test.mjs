@@ -125,6 +125,30 @@ test("a line that crosses a container title does not shift the title's IDs", asy
   assertConsistent(crossed);
 });
 
+test("a line that changes the detected diagram kind keeps the IDs", async () => {
+  const component = ['component "Web" as web', "rectangle orders", "web --> orders : uses"];
+  const deployment = ['node "Host" as host', "host --> net : serves"];
+  for (const [lines, added, before, after] of [
+    [component, "usecase pay", "component", "usecase"],
+    [component, "class Order", "component", "class"],
+    [deployment, "usecase pay", "deployment", "usecase"],
+  ]) {
+    const base = await render(wrap(lines));
+    const changed = await render(wrap([...lines, added]));
+    assert.deepEqual([base.kind, changed.kind], [before, after]);
+    assertKept(base.excalidraw.elements, changed.excalidraw.elements);
+  }
+});
+
+test("arrowheads and labels of an edge are numbered separately", async () => {
+  const link = async (arrow) => scene(wrap(["class A", "class B", `A ${arrow} B : uses`]));
+  const base = await link('--> "many"');
+  const more = await link('"one <b>or</b> two" x--> "many"');
+  assert.ok(more.length > base.length + 3, "two strokes of the head and several texts");
+  assertKept(base, more);
+  assertConsistent(more);
+});
+
 test("changing a label keeps the IDs of nodes, groups and edges", async () => {
   const base = await scene(wrap(graph));
   const relabelled = await scene(
@@ -167,6 +191,13 @@ test("elements without an ID in the source are numbered within their neighbour",
     ]),
   );
   assertKept(await scene(wrap(notes.toSpliced(2, 1))), base);
+
+  // An author who picked such a name keeps it, wherever the name appears.
+  const taken = await scene(wrap([...notes, "[a.note#1]"]));
+  const byId = (id) => taken.filter((el) => elementOf(el)?.id === id).map(({ text }) => text);
+  assert.ok(byId("a.note#1").includes("a.note#1"));
+  assert.ok(byId("a.note#2").includes("one"));
+  assertConsistent(taken);
 
   const chen = [
     "entity PERSON {",
@@ -278,7 +309,7 @@ test("hostile names give unique IDs that do not depend on each other", async () 
   const long = "x".repeat(300);
   const names = [
     ...["a", "b", "c", "a->b", "b->c", "a->b->c", "a->b#1", "a#1", "a-b", "a_-b", "a_b", "n-a"],
-    ...["a b", "a.b", "-", "_", "ä", "ä", "😀", "0", "title", "a-title-0"],
+    ...["a b", "a_x0020b", "a__b", "a.b", "-", "_", "ä", "ä", "😀", "0", "title", "a-title-0"],
     ...["__proto__", "constructor", "toString", "<b>", "&lt;b&gt;"],
     ...[`${long}1`, `${long}2`, `${long}-1`, `h-${sha256(`n-${long}1`)}`],
   ];
@@ -332,10 +363,11 @@ test("author IDs name an edge regardless of its position", () => {
       { kind: "group", id: "b" },
     ],
   );
-  // `n` counts all edges of the pair. A duplicate falls back to a derived ID.
+  // `n` leaves out edges with an ID and passes over taken numbers. A duplicate
+  // falls back to a derived ID.
   assert.deepEqual(
     [...edges.values()].map(({ element }) => element.id),
-    ["uplink", "a->b#2", "a->b#3", "a->b#4", "a->b#5"],
+    ["uplink", "a->b#1", "a->b#3", "a->b#2", "a->b#4"],
   );
   assert.equal(new Set([...edges.values()].map(({ token }) => token)).size, 5);
 });

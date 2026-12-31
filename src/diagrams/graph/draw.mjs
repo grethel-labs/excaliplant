@@ -29,7 +29,7 @@ const VISIBILITY = {
  */
 export function drawGraph(model, canvas) {
   const theme = canvas.theme;
-  const identities = identifyGraph(model, canvas.maxMetadataLength);
+  const identities = identifyGraph(model);
   /** @type {Map<string, string>} */
   const ids = new Map();
   const nodes = [...model.nodes.values()].filter((n) => !n.hidden && !n.removed);

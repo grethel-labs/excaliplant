@@ -52,7 +52,7 @@ types.
 
 ## Determinism and safety
 
-- Element ids and stroke seeds derive from `stableHash32(seed|kind|block|page)`.
+- Element ids and stroke seeds derive from `stableHash32(seed|block|page)`.
   Primitives of a node, group or edge add their logical element
   (`src/model/identity.mjs`) and part number, so unrelated changes do not affect
   them. Draw them inside `Canvas.withElement()`, and put optional parts inside

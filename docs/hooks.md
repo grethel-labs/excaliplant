@@ -182,29 +182,33 @@ labels and drawn arrowheads, with or without a hook.
 - A node or group has its PlantUML alias as ID, or its name when it has no
   alias. Nodes and groups share one set of IDs. Edge IDs are separate.
 - An edge has the ID `<from>-><to>#<n>`, for example `orders->payments#1`. `n`
-  counts the edges from the same start to the same end in source order. The
-  label is not part of the ID.
+  counts the edges without an ID of their own from the same start to the same
+  end in source order. The label is not part of the ID.
 - An element without a name in the source is numbered within its neighbor. The
   first note at `orders` is `orders.note#1`. Chen attributes have IDs such as
   `PERSON.Name#1` and legacy activity decisions such as `Check.if#1`. Initial
   and final states have a fixed ID for each enclosing state.
 - If two of these IDs would be equal, for example because an alias contains
   `->` or `#1`, the later one takes the next free number.
+- Numbers follow the source. Inserting an edge before a parallel one, or a note
+  before another note at the same node, moves the later numbers up, and removing
+  one moves them down. An ID chosen by the author does not move, such as `N1` in
+  `note "text" as N1`. PlantUML has no such ID for edges.
 
 Graph diagrams have this metadata: class, object, use case, component,
 deployment, state, ArchiMate, Chen, DOT and legacy activity. In sequence
 diagrams, participants are nodes, with their head, footbox and lifeline.
 
 `elements[].id`, stroke seeds and `groupIds` of these primitives depend on the
-render seed, diagram kind, block, page, logical element and part within the
-element. They do not depend on other elements. Titles, legends and other
+render seed, block, page, logical element and part within the element. They do
+not depend on other elements, apart from the numbers above. Titles, legends and other
 primitives are numbered in drawing order. Scene IDs contain only letters,
 digits, `_` and `-`. Their spelling is an implementation detail, so read the
 metadata instead of parsing them.
 
-Very long IDs are repeated on every primitive. A diagram whose repeated IDs
-exceed 512 characters for each element allowed by `limits.maxElements` throws a
-`LimitError`.
+IDs are repeated on every primitive. A diagram whose repeated IDs take more than
+8 million characters plus 512 for each primitive throws a `LimitError`. Only
+names of thousands of characters get there.
 
 With `toSvg({ interactive: true })` the SVG group of each primitive has the
 same data as attributes. The default SVG output does not contain them.

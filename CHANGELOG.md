@@ -26,7 +26,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Changed
 
-- Scene IDs and stroke seeds of nodes, groups, edges and sequence participants stay the same when other elements are added, removed or reordered. Look up IDs used in `element:` bindings again, and expect slightly different hand-drawn strokes once.
+- Scene IDs and stroke seeds of nodes, groups, edges and sequence participants stay the same when other elements are added, removed or reordered, also when that changes the detected diagram kind. Parallel edges and notes at the same node are numbered in source order, so inserting one between them shifts the later numbers. An ID chosen by the author avoids that. Look up IDs used in `element:` bindings again, and expect slightly different hand-drawn strokes once.
 - Inherit explicit text colour and size from graph containers and sequence boxes, with child styles taking precedence.
 - Use the Diagram Sprout logo and Grethel Labs colours across the README, website, and editor and plugin icons.
 - The Codex plugin carries the listing the OpenAI plugin portal asks for (display name, descriptions, category, starter prompts, support and privacy URLs, logo and composer icon), and `PRIVACY.md` answers the five points the OpenAI guidelines require. A test applies the portal's validation rules to the release archive.

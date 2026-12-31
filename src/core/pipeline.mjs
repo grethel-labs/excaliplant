@@ -143,9 +143,8 @@ export async function renderBlock(block, registry, options = {}, index = 0) {
   const { module, model, ctx, hooks, tooltips, pages } = parseBlock(block, registry, options);
   const layoutContext = aspectRatio === undefined ? ctx : { ...ctx, aspectRatio };
   const laid = await module.layout(model, layoutContext);
-  const seed = stableHash32(
-    `${options.seed ?? "excaliplant"}|${module.kind}|${index}|${options.page ?? 0}`,
-  );
+  // Without the kind: one more line can change what an automatic detection picks.
+  const seed = stableHash32(`${options.seed ?? "excaliplant"}|${index}|${options.page ?? 0}`);
   const canvas = new Canvas({
     seed,
     theme: ctx.theme,

@@ -140,12 +140,25 @@ export function combineProject(documents, options, background) {
           x: element.x + x + pad - bound.x,
           y: element.y + y + pad - bound.y,
         };
+        const logical = element.customData?.excaliplantElement;
+        if (logical) {
+          const { id, from, to, ...metadata } = logical;
+          const prefix = `${index + 1}/`;
+          placed.customData = {
+            ...element.customData,
+            excaliplantElement: {
+              ...metadata,
+              id: prefix + id,
+              ...(metadata.kind === "edge" && { from: prefix + from, to: prefix + to }),
+            },
+          };
+        }
         const hook = element.customData?.excaliplantHook;
         if (hook) {
           const { name, parent, ...metadata } = hook;
           const placedParent = hookNames.get(parent);
           placed.customData = {
-            ...element.customData,
+            ...placed.customData,
             excaliplantHook: {
               ...metadata,
               name: hookNames.get(name),

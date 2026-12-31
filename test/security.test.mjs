@@ -5,6 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render, preprocessText } from "../src/index.mjs";
 import { LimitError } from "../src/core/errors.mjs";
+import { maxIdLength } from "../src/core/limits.mjs";
+import { Canvas } from "../src/draw/canvas.mjs";
+import { createTheme } from "../src/draw/theme.mjs";
 import { sanitizeHookPreview } from "../src/markdown/sanitize.mjs";
 import { excalidrawToSvg } from "../src/render/svg.mjs";
 import { svgToPng } from "../src/render/png.mjs";
@@ -311,17 +314,42 @@ test("logical element attributes escape names and reject malformed metadata", as
   ]);
 });
 
-test("repeating a long name in the metadata is bounded", async () => {
-  const name = "n".repeat(15_000);
-  const source = (rows) =>
+test("repeating long names cannot multiply the output", async () => {
+  const table = (name, rows) =>
     `@startuml\nclass "short" as ${name} {\n${"+row\n".repeat(rows)}}\n@enduml`;
-  const small = await render(source(2), { strict: true });
-  assert.equal(small.excalidraw.elements[0].customData.excaliplantElement.id, name);
-  assert.ok(small.excalidraw.elements.every((el) => el.id.length < 100));
-  await assert.rejects(render(source(400), { limits: { maxElements: 5000 } }), LimitError);
-  // The check runs before the edge IDs are built.
-  const links = `@startuml\nclass "short" as ${name}\n${"short --> short\n".repeat(200)}@enduml`;
-  await assert.rejects(render(links, { kind: "class", limits: { maxElements: 5000 } }), LimitError);
+  const quotes = '"'.repeat(9000);
+  const note = `note on link\n${"**x**y\n".repeat(1380)}end note`;
+  // The amount that escaping adds counts as well: `&` and `"` grow in the SVG.
+  for (const [kind, source] of [
+    ["class", table("n".repeat(15_000), 3000)],
+    ["class", table("&".repeat(19_000), 2600)],
+    ["component", `@startuml\ncomponent zz\n[${quotes}] --> [${quotes}]\n${note}\n@enduml`],
+  ])
+    await assert.rejects(render(source, { kind }), LimitError);
+
+  // One long name on a few parts is fine, and scene IDs stay short.
+  const name = "&".repeat(15_000);
+  const result = await render(table(name, 2), { kind: "class", strict: true });
+  const [first] = result.excalidraw.elements;
+  assert.equal(first.customData.excaliplantElement.id, name);
+  assert.ok(result.excalidraw.elements.every((el) => el.id.length < 100));
+});
+
+test("the limit for repeated names leaves room for large diagrams", () => {
+  const canvas = new Canvas({ seed: 1, theme: createTheme("plain") });
+  const id = (n) => `com.example.${"department.".repeat(6)}n${String(n).padStart(4, "0")}`;
+  assert.ok(id(1).length >= 83);
+  /** @param {number} parts */
+  const draw = (parts) => () => {
+    for (let i = 0; i < parts; i++) canvas.rect(0, 0, 1, 1);
+  };
+  for (let n = 0; n < 1000; n++) canvas.withElement({ kind: "node", id: id(n) }, draw(10));
+  for (let n = 0; n < 3000; n++) {
+    const [from, to] = [id(n % 1000), id((n * 7) % 1000)];
+    canvas.withElement({ kind: "edge", id: `${from}->${to}#1`, from, to }, draw(5));
+  }
+  assert.ok(canvas.metadataLength > 5_000_000);
+  assert.ok(canvas.metadataLength < maxIdLength(canvas.elements.length) / 2);
 });
 
 test("SVG tooltips escape markup and replace invalid XML characters", async () => {

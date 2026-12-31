@@ -7,7 +7,7 @@
 import { THEMES, themeColor } from "./theme.mjs";
 import { boundedToken, idSegment, seededRandom, stableHash32 } from "../core/hash.mjs";
 import { LimitError } from "../core/errors.mjs";
-import { METADATA_PER_ELEMENT } from "../core/limits.mjs";
+import { maxIdLength } from "../core/limits.mjs";
 import { layoutText, LINE_HEIGHT } from "../layout/measure.mjs";
 import { TRANSPARENT } from "../syntax/color.mjs";
 
@@ -71,8 +71,9 @@ export const NATIVE_HEADS = new Set([
  */
 
 /**
- * Source of scene IDs: a prefix with its own running part number.
- * @typedef {{ prefix: string, parts: number, element: LogicalElement | null }} IdScope
+ * Source of scene IDs: a prefix with its own running part number, and what
+ * repeating the element on a primitive costs.
+ * @typedef {{ prefix: string, parts: number, element: LogicalElement | null, metadataLength: number }} IdScope
  */
 
 /** @typedef {Pick<Hook, "name" | "id" | "clickFromChildren" | "clickMode" | "hover" | "click"> & { classes?: string[], parent?: string }} SceneHook */
@@ -132,14 +133,14 @@ export class Canvas {
     this.theme = options.theme;
     this.random = seededRandom(options.seed);
     this.maxElements = options.maxElements ?? 200_000;
-    /** Budget for metadata that is repeated on every primitive of an element. */
-    this.maxMetadataLength = this.maxElements * METADATA_PER_ELEMENT;
+    /** Length of the metadata repeated on the primitives so far. */
     this.metadataLength = 0;
     /** @type {IdScope} */
     this.rootScope = {
       prefix: `${stableHash32(String(options.seed)).toString(36)}-`,
       parts: 0,
       element: null,
+      metadataLength: 0,
     };
     this.scope = this.rootScope;
     /** @type {Map<string, IdScope>} */
@@ -191,7 +192,9 @@ export class Canvas {
     draw,
     token = boundedToken(`${element.kind === "edge" ? "k" : "n"}-${idSegment(element.id)}`),
   ) {
-    return this.#inScope(`${this.rootScope.prefix}${token}-`, element, draw);
+    const { id, from = "", to = "" } = element;
+    const length = writtenLength(id) + writtenLength(from) + writtenLength(to);
+    return this.#inScope(`${this.rootScope.prefix}${token}-`, element, length, draw);
   }
 
   /**
@@ -203,19 +206,21 @@ export class Canvas {
    * @returns {T}
    */
   withPart(name, draw) {
-    return this.#inScope(`${this.scope.prefix}${name}-`, this.scope.element, draw);
+    const { prefix, element, metadataLength } = this.scope;
+    return this.#inScope(`${prefix}${name}-`, element, metadataLength, draw);
   }
 
   /**
    * @template T
    * @param {string} prefix
    * @param {LogicalElement | null} element
+   * @param {number} metadataLength
    * @param {() => T} draw
    * @returns {T}
    */
-  #inScope(prefix, element, draw) {
+  #inScope(prefix, element, metadataLength, draw) {
     const outer = this.scope;
-    const parts = this.scopes.get(prefix) ?? { prefix, parts: 0, element };
+    const parts = this.scopes.get(prefix) ?? { prefix, parts: 0, element, metadataLength };
     this.scopes.set(prefix, parts);
     this.scope = parts;
     try {
@@ -401,13 +406,10 @@ export class Canvas {
       throw new LimitError(`Diagram exceeds ${this.maxElements} drawing elements`);
     }
     const t = this.theme;
-    const { element } = this.scope;
-    if (element) {
-      const { id, from = "", to = "" } = element;
-      this.metadataLength += id.length + from.length + to.length;
-      if (this.metadataLength > this.maxMetadataLength)
-        throw new LimitError(`Element IDs exceed ${this.maxMetadataLength} characters of metadata`);
-    }
+    const { element, metadataLength } = this.scope;
+    this.metadataLength += metadataLength;
+    if (this.metadataLength > maxIdLength(this.elements.length))
+      throw new LimitError("The names of nodes and edges are too long to repeat on every part");
     const id = this.nextId();
     // The root scope keeps one shared sequence. Other scopes depend on the ID alone.
     const random = this.scope === this.rootScope ? this.random : seededRandom(stableHash32(id));
@@ -771,6 +773,15 @@ export class Canvas {
       e.y = round(e.y + dy);
     }
   }
+}
+
+/**
+ * Upper bound for the length of an ID in the JSON scene and as an SVG attribute.
+ * @param {string} id
+ */
+function writtenLength(id) {
+  const escapedInXml = id.match(/[&<>"'\t\n\r]/g)?.length ?? 0;
+  return Math.max(JSON.stringify(id).length, id.length + escapedInXml * 5);
 }
 
 /** @param {number} n */

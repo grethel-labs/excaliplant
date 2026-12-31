@@ -40,11 +40,13 @@ export const DEFAULT_LIMITS = Object.freeze({
 });
 
 /**
- * Characters of element IDs a scene may repeat as metadata, on average per
- * allowed element. A primitive takes roughly this much anyway, so a very long
- * alias cannot multiply the size of the document.
+ * Characters of node, group and edge IDs that a scene may repeat. The IDs are
+ * on every primitive, so one very long alias could multiply the output. The
+ * fixed part leaves room for long names, the rest is about what a primitive
+ * takes anyway.
+ * @param {number} elements Number of elements that carry IDs.
  */
-export const METADATA_PER_ELEMENT = 512;
+export const maxIdLength = (elements) => 8_000_000 + 512 * elements;
 
 /**
  * Budget of the process-wide graph layout cache (`diagrams/graph/elk_runner`).
