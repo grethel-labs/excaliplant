@@ -170,6 +170,21 @@ export class GraphModel {
      * @type {{ x: number, y: number } | null}
      */
     this.origin = null;
+    /**
+     * IDs from before groups were collapsed, see `identifyGraph()`.
+     * @type {ReturnType<typeof import("./identity.mjs").identifyGraph> | null}
+     */
+    this.identity = null;
+    /**
+     * What collapsed groups hide. Not set when the render has no option for that.
+     * @type {import("../diagrams/graph/collapse.mjs").CollapsedGraph | null}
+     */
+    this.collapsed = null;
+    /**
+     * Places of what collapsed groups hide, from and for a layout snapshot.
+     * @type {Record<string, import("./collapsed_layout.mjs").CollapsedLayout> | null}
+     */
+    this.hiddenLayouts = null;
   }
 
   /**

@@ -102,6 +102,8 @@ export function wrapPlain(text, fontSize, maxWidth) {
  * @property {string} text Plain text (for plain layouts).
  * @property {number} fontSize
  * @property {boolean} bold Whole block is bold (plain layouts only).
+ * @property {{ width: number, body: RichLayout, x?: number, y?: number }} [lead] Space kept free
+ *   before the text `body`. Drawing the text sets the position of that space.
  */
 
 /**

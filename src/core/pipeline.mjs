@@ -9,6 +9,7 @@ import { stableHash32 } from "./hash.mjs";
 import { resolveLimits } from "./limits.mjs";
 import { stripComments, splitPages } from "./source.mjs";
 import { preprocess } from "./preprocess/preprocessor.mjs";
+import { applyCollapse } from "./collapse.mjs";
 import { pathColors } from "../draw/path_colors.mjs";
 import { Canvas } from "../draw/canvas.mjs";
 import { decorate } from "../draw/frame.mjs";
@@ -44,6 +45,8 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {number} [aspectRatio] Positive finite width-to-height target for diagrams that can reflow.
  * @property {boolean} [liveStatus] Keep a place for a status symbol at every node and group, so that `setStatus()` in the browser can show a status on one that had none. Needs an interactive SVG.
  * @property {import("../model/layout_snapshot.mjs").LayoutSnapshot | null} [previousLayout] `layout` of an earlier result of this diagram. Its nodes stay where they are and new ones are fitted in. For graph diagrams.
+ * @property {string[]} [collapsed] IDs of groups to draw as one node with the number of elements inside. Untrusted. For graph diagrams.
+ * @property {boolean} [collapsible] Draw a control before the title of every group, to collapse and expand it with `enableGroups()` in the browser.
  * @property {boolean} [layoutCache] Set to `false` to bypass the graph layout cache (default: on). The cache never changes the output; it only skips repeated ELK runs for identical graphs.
  */
 
@@ -59,7 +62,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
 
 /**
  * The stages that follow parsing.
- * @typedef {Pick<import("./registry.mjs").DiagramModule, "kind" | "layout" | "draw" | "snapshot">} StructuredModule
+ * @typedef {Pick<import("./registry.mjs").DiagramModule, "kind" | "layout" | "draw" | "snapshot" | "collapse">} StructuredModule
  */
 
 /**
@@ -228,7 +231,8 @@ export async function renderBlock(block, registry, options = {}, index = 0) {
  */
 export async function renderParsed(parsed, options = {}, index = 0) {
   const { aspectRatio } = options;
-  const { module, model, ctx, hooks, tooltips, statuses, badges, pages } = parsed;
+  const { module, model, ctx, pages } = parsed;
+  const { hooks, tooltips, statuses, badges, drawnTargets } = applyCollapse(parsed, options);
   const previousLayout = options.previousLayout ?? undefined;
   if (previousLayout && !module.snapshot)
     ctx.diagnostics.warn(`previousLayout has no effect on ${module.kind} diagrams`);
@@ -249,10 +253,12 @@ export async function renderParsed(parsed, options = {}, index = 0) {
   module.draw(laid, canvas, layoutContext);
   decorate(canvas, model.meta);
   if (hooks.length) {
-    canvas.applyHooks(hooks, (line, message) => reportHookError(ctx.diagnostics, line, message));
+    canvas.applyHooks(drawnTargets(hooks, canvas), (line, message) =>
+      reportHookError(ctx.diagnostics, line, message),
+    );
   }
   if (tooltips.length) {
-    canvas.applyTooltips(tooltips, (line, message) =>
+    canvas.applyTooltips(drawnTargets(tooltips, canvas), (line, message) =>
       reportTooltipError(ctx.diagnostics, line, message),
     );
   }

@@ -71,6 +71,8 @@ export const NATIVE_HEADS = new Set([
  * @property {string} id Author ID. Nodes and groups share one ID space, edges have their own.
  * @property {string} [from] ID of the node or group where an edge starts.
  * @property {string} [to] ID of the node or group where an edge ends.
+ * @property {number} [hidden] A collapsed group: number of nodes and groups that it hides.
+ * @property {number} [count] A line that stands for several edges of collapsed groups: their number.
  */
 
 /**
@@ -229,10 +231,11 @@ export class Canvas {
   }
 
   /**
-   * Draw a status symbol or a badge. Every primitive of `draw` is marked as part
-   * of it, and the first one carries its text alternative for screen readers.
+   * Draw a status symbol, a badge, the control of a group or the number of what
+   * a group hides. Every primitive of `draw` is marked as part of it, and the
+   * first one carries its text alternative for screen readers.
    * @template T
-   * @param {{ kind: "status" | "badge", state?: string, alt: string }} mark
+   * @param {{ kind: "status" | "badge" | "toggle" | "count", state?: string, alt: string }} mark
    * @param {() => T} draw
    * @returns {T}
    */
@@ -785,6 +788,12 @@ export class Canvas {
    */
   richText(laid, x, y, opts = {}) {
     const color = opts.color ?? this.theme.ink;
+    if (laid.lead) {
+      const { lead } = laid;
+      [lead.x, lead.y] = [x, y];
+      this.richText(lead.body, x + lead.width, y + (laid.height - lead.body.height) / 2, opts);
+      return;
+    }
     if (laid.plain) {
       const align = opts.align ?? "center";
       const ax = align === "center" ? x + laid.width / 2 : align === "right" ? x + laid.width : x;

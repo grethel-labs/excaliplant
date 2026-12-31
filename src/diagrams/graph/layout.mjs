@@ -14,6 +14,7 @@ import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
 import { readLayout } from "../../model/layout_snapshot.mjs";
+import { withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
@@ -91,7 +92,10 @@ export function sizeGraph(model, theme, sizeNode) {
       /** @type {RichLayout[]} */
       const blocks = [];
       if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
-      if (node.label) blocks.push(layoutText(node.label, { fontSize: fs, bold: true, literal }));
+      if (node.label || node.data.toggle)
+        blocks.push(
+          withToggle(node, layoutText(node.label, { fontSize: fs, bold: true, literal })),
+        );
       if (node.description)
         blocks.push(layoutText(node.description, { fontSize: fs * 0.8, literal }));
       const textH = blocks.reduce((s, b) => s + b.height, 0);
@@ -120,14 +124,19 @@ export function sizeGraph(model, theme, sizeNode) {
     const blocks = [];
     const isNote = node.shape === "note";
     if (stereo) blocks.push(layoutText(stereo, { fontSize: fs * 0.75, literal }));
-    if (node.label)
+    if (node.label || node.data.toggle)
       blocks.push(
-        layoutText(node.label, {
-          fontSize: isNote ? fs * 0.875 : fs,
-          align: isNote ? "left" : "center",
-          maxWidth: isNote ? 320 : 360,
-          literal,
-        }),
+        withToggle(
+          node,
+          layoutText(node.label, {
+            fontSize: isNote ? fs * 0.875 : fs,
+            align: isNote ? "left" : "center",
+            maxWidth: isNote ? 320 : 360,
+            // A collapsed group keeps the look of its title.
+            ...(node.data.toggle && { bold: true }),
+            literal,
+          }),
+        ),
       );
     if (node.description)
       blocks.push(
@@ -344,8 +353,9 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
  * @returns {Promise<string | null>} Why that is not possible, or null.
  */
 async function keepLayout(model, options, runtime) {
-  const { problem, origin, nodes, routes } = readLayout(runtime.previousLayout, model);
+  const { problem, origin, nodes, routes, hidden } = readLayout(runtime.previousLayout, model);
   if (problem) return problem;
+  model.hiddenLayouts = hidden;
   const failure = await arrangeGraph(model, {
     nodes,
     routes,

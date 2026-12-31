@@ -174,17 +174,17 @@ export const SHAPES = {
     label: "inside",
     pad: [PAD + 12, PAD, PAD, PAD],
     draw: (c, x, y, w, h, s) => {
-      const tw = Math.min(60, w * 0.4);
+      const { width: tw, height: th } = folderTab(w);
       c.line(
         [
-          [x, y + 12],
+          [x, y + th],
           [x, y],
           [x + tw - 6, y],
-          [x + tw, y + 12],
+          [x + tw, y + th],
         ],
         { ...s, closed: true },
       );
-      return c.rect(x, y + 12, w, h - 12, s);
+      return c.rect(x, y + th, w, h - th, s);
     },
   },
   frame: {
@@ -507,6 +507,12 @@ const ALIASES = new Map([
   ["queue", "queue"],
   ["port", "rectangle"],
 ]);
+
+/**
+ * Size of the tab of the `folder` shape. The rest of the outline starts below it.
+ * @param {number} width Width of the shape.
+ */
+export const folderTab = (width) => ({ width: Math.min(60, width * 0.4), height: 12 });
 
 /**
  * Look up a shape definition (falls back to `rectangle`).

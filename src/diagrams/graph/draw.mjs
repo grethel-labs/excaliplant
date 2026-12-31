@@ -3,12 +3,13 @@
  * @module diagrams/graph/draw
  */
 
-import { shape as shapeDef, arc } from "../../draw/shapes.mjs";
+import { shape as shapeDef, arc, folderTab } from "../../draw/shapes.mjs";
 import { roleStyle, themeColor } from "../../draw/theme.mjs";
 import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
 import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
+import { drawToggle } from "./toggle.mjs";
 import { drawMarks } from "../../draw/marks.mjs";
 import { BADGE_HEIGHT, STATUS_SIZE } from "../../draw/status.mjs";
 
@@ -121,6 +122,7 @@ export function drawGraph(model, canvas) {
   // Container titles last: placed where lines cross least, drawn above the lines.
   for (const { node, draw } of headers)
     drawPartsOf(node, () => canvas.withPart("title", () => draw(obstacles, backgroundAt)));
+  for (const node of nodes) if (node.data.toggle) drawPartsOf(node, () => drawToggle(canvas, node));
   // Status and badges on top of everything. They take no part in the layout.
   if (canvas.marks.size || canvas.liveStatus) {
     /** @type {Map<string, { x: number, y: number, w: number, h: number }[]>} */
@@ -287,6 +289,10 @@ function placeMarks(node) {
     }
     return { x: x + w, y: y - lift, limit: x, spill: true };
   }
+  if (isCollapsedFolder(node)) {
+    const tab = folderTab(w);
+    return { x: x + w - inset, y: y + tab.height, limit: x + tab.width + 6 };
+  }
   if (geo?.generics) {
     // The type parameter box sticks out of the top right corner.
     const gw = geo.generics.width + 10;
@@ -295,6 +301,10 @@ function placeMarks(node) {
   // A tiny node, such as a port, lets a row reach a little beyond its left edge.
   return { x: x + w - inset, y, limit: Math.min(x, x + w - 96) };
 }
+
+/** Collapsed packages are common, so marks and lines keep to the body beside their tab. @param {GraphNode} node */
+const isCollapsedFolder = (node) =>
+  !!node.data.toggle && !node.container && (node.shape === "package" || node.shape === "folder");
 
 /**
  * Resolve node style from role, colour spec and theme.
@@ -722,6 +732,11 @@ function clip(p, q, node) {
     if (Math.abs(p[1] - q[1]) < 0.01 && p[1] <= node.y + ih)
       return [q[0] < p[0] ? left : left + iw, p[1]];
     return p;
+  }
+  if (isCollapsedFolder(node)) {
+    const tab = folderTab(node.width);
+    const isBeside = p[0] === q[0] && p[1] === node.y && p[0] > node.x + tab.width;
+    return isBeside ? [p[0], p[1] + tab.height] : p;
   }
   const round =
     node.shape === "usecase" ||
