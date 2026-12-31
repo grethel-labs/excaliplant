@@ -100,7 +100,6 @@ const MAX_STOPS = 40;
 /** What covering an existing route costs, in pixels of distance. */
 const COVERED_ROUTE = 150;
 const WRONG_WAY = 80;
-
 /** Neighbours that are still this far apart need not move. Those that do get the regular distance. */
 const CLOSE = 24;
 /** Pushing a neighbour away, and per pixel and node that moves. */
@@ -303,7 +302,10 @@ class Arrangement {
       !this.lines.query(s).some((e) => e !== edge) && !isOnNode(s, this.leaves);
     const spots = isShort ? [] : alongPolyline(held.points, w, h).filter(isFree);
     if (spots.length) held.label = { x: spots[0].x, y: spots[0].y, w, h };
-    else this.crowded.add(edge);
+    else {
+      held.label = null;
+      this.crowded.add(edge);
+    }
   }
 
   /** Group the free nodes into connected parts and arrange each one. */
@@ -620,7 +622,7 @@ class Arrangement {
     const p = shifted(boxOf(a), axis, da);
     const isMoved = da || db || this.isChanged(a) || this.isChanged(b);
     const distance = this.distance(a, b);
-    const least = isMoved ? Math.min(CLOSE, distance) : 0;
+    const enough = isMoved ? Math.min(CLOSE, distance) : 0;
     const bonds = this.bonds.get(a)?.get(b) ?? [];
     const sign = dir < 2 ? 1 : -1;
     // Making room for one thing can bring them too close in another place.
@@ -628,7 +630,8 @@ class Arrangement {
       const at = db + sign * need;
       const q = shifted(boxOf(b), axis, at);
       let more = 0;
-      if (gapBetween(p, q) < least - 0.01) more = distance + depth(p, q, dir);
+      this.work.spend(bonds.length);
+      if (gapBetween(p, q) < enough - 0.01) more = distance + depth(p, q, dir);
       for (const { inner, outer, least } of bonds) {
         const [from, to] = [shifted(boxOf(inner), axis, da), shifted(boxOf(outer), axis, at)];
         if (gapsBetween(from, to).some((gap, i) => gap > least[i] - 0.01)) continue;
@@ -1014,7 +1017,6 @@ class Arrangement {
       g.data.titleBox = boxes[g.data.title];
     }
     const router = new Router(this.model, this.work);
-
     /** @type {{ edge: GraphEdge, held: HeldRoute, from: Point, to: Point }[]} */
     const moved = [];
     /** @type {{ edge: GraphEdge, length: number }[]} */
@@ -1073,7 +1075,6 @@ class Arrangement {
       router.add(edge);
       isNew.add(edge);
     }
-
     this.settleTitles(isNew);
   }
 

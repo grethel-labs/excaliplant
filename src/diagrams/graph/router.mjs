@@ -27,7 +27,6 @@ import { HEAD_ROOM, normalizeRoute, slideRange, tabWidth } from "./route.mjs";
  * @property {number} dir Direction away from the node along the other axis.
  * @property {Point} at
  * @property {number} clear Distance to the border of the node, for icons narrower than their label.
- 
  * @property {number} cost
  */
 
@@ -37,7 +36,6 @@ import { HEAD_ROOM, normalizeRoute, slideRange, tabWidth } from "./route.mjs";
 
 /** Distance that every route keeps from other nodes. */
 const HARD = 8;
-
 const BEND = 45;
 const CROSSING = 35;
 /** Crossing the border of a group that holds both ends. */
@@ -52,7 +50,6 @@ const SHORT_END = 120;
 const SIDEWAYS = 20;
 /** An end next to a corner of its node instead of in the middle of the side. */
 const CORNER = 50;
-
 /** Grid lines per axis. A larger grid is thinned out. */
 const MAX_LINES = 320;
 
