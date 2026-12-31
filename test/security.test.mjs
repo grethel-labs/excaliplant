@@ -329,6 +329,11 @@ test("repeating long names cannot multiply the output", async () => {
   ])
     await assert.rejects(render(source, { kind }), LimitError);
 
+  // Every node in a group also names the group.
+  const inside = Array.from({ length: 2500 }, (_, i) => `component c${i}`).join("\n");
+  const crowded = `@startuml\npackage "g" as ${"g".repeat(15_000)} {\n${inside}\n}\n@enduml`;
+  await assert.rejects(render(crowded, { kind: "component" }), LimitError);
+
   // One long name on a few parts is fine, and scene IDs stay short.
   const name = "&".repeat(15_000);
   const result = await render(table(name, 2), { kind: "class", strict: true });
@@ -806,6 +811,124 @@ test("collapsed groups: unknown content of a snapshot costs nothing", async () =
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.excalidraw, first.excalidraw);
   assert.deepEqual(result.layout, first.layout, "unknown entries are not passed on");
+});
+
+test("positions: only usable numbers of known elements count, and nothing is changed", async () => {
+  const source = `@startuml
+component constructor
+component __proto__
+component toString
+component b
+constructor --> __proto__
+__proto__ --> b
+@enduml`;
+  const options = { kind: "component" };
+  const plain = await render(source, options);
+  /** @type {[string, any, number][]} */
+  const cases = [
+    ["text", "positions", 1],
+    ["a list", [{ x: 1, y: 1 }], 1],
+    ["true", true, 1],
+    ["nothing", {}, 0],
+    ["inherited entries", Object.create({ b: { x: 1, y: 1 } }), 0],
+    ["an inherited position", { b: Object.create({ x: 1, y: 1 }) }, 1],
+    ["text as number", { b: { x: "1", y: 1 } }, 1],
+    ["NaN", { b: { x: NaN, y: 1 } }, 1],
+    ["infinity", { b: { x: 1, y: -Infinity } }, 1],
+    ["a huge number", { b: { x: 1e300, y: 1 } }, 1],
+    ["an object as number", { b: { x: { valueOf: () => 1 }, y: 1 } }, 1],
+    ["a list as position", { b: [1, 1] }, 1],
+    ["unknown names", { "<script>": { x: 1, y: 1 }, hasOwnProperty: { x: 1, y: 1 } }, 1],
+    [
+      "very many unknown names",
+      Object.fromEntries(Array.from({ length: 1e5 }, (_, i) => [`${i}`.repeat(99), 1])),
+      1,
+    ],
+  ];
+  for (const [name, positions, reports] of cases) {
+    const result = await render(source, { ...options, positions });
+    assert.equal(result.diagnostics.length, reports, name);
+    for (const { message } of result.diagnostics) {
+      assert.match(message, /^positions/, name);
+      assert.ok(message.length < 400, name);
+    }
+    assert.deepEqual(result.excalidraw, plain.excalidraw, name);
+  }
+
+  // Prototype names are ordinary IDs, and the option is only read.
+  const positions = JSON.parse('{"__proto__":{"x":500,"y":5},"constructor":{"x":-9,"y":900}}');
+  for (const value of Object.values(positions)) Object.freeze(value);
+  const result = await render(source, { ...options, positions: Object.freeze(positions) });
+  assert.deepEqual(result.diagnostics, []);
+  const { nodes, origin } = result.layout;
+  const placed = Object.getOwnPropertyDescriptor(nodes, "__proto__").value;
+  assert.deepEqual([placed.x + origin.x, placed.y + origin.y], [500, 5]);
+  assert.equal(Object.prototype.x, undefined);
+});
+
+test("positions: extreme values stay within the work limit and in range", async () => {
+  const count = 300;
+  const nodes = Array.from({ length: count }, (_, i) => `component "Service ${i}" as s${i}`);
+  const edges = Array.from({ length: count - 1 }, (_, i) => `s${i >> 1} --> s${i + 1}`);
+  const source = ["@startuml", ...nodes, ...edges, "@enduml"].join("\n");
+  /** @type {[string, (i: number) => { x: number, y: number }][]} */
+  const cases = [
+    ["all in one place", () => ({ x: 0, y: 0 })],
+    ["in the corners", (i) => ({ x: i % 2 ? 1e5 : -1e5, y: i % 3 ? 1e5 : -1e5 })],
+    ["every second one", (i) => (i % 2 ? null : { x: i * 3, y: i * 2 })],
+  ];
+  for (const [name, at] of cases) {
+    const positions = Object.fromEntries(nodes.map((_, i) => [`s${i}`, at(i)]));
+    const started = Date.now();
+    const first = await render(source, { kind: "component", positions });
+    const again = await render(source, {
+      kind: "component",
+      positions,
+      previousLayout: first.layout,
+    });
+    assert.ok(Date.now() - started < 20_000, name);
+    for (const { layout, diagnostics } of [first, again]) {
+      // The heap of the first render may cost too much to keep. The positions count all the same.
+      const about = diagnostics.filter(({ message }) => message.startsWith("positions"));
+      // In a pile there is not always room to make way, which is said and no error.
+      const lost = about.filter(({ message }) => !/^positions: .* covers "/.test(message));
+      assert.deepEqual(lost, [], name);
+      assert.ok(about.length <= 1, name);
+      for (const [id, p] of Object.entries(positions)) {
+        const n = layout.nodes[id];
+        if (p) assert.ok(Math.abs(n.x + layout.origin.x - p.x) < 0.01, `${name} ${id}`);
+      }
+    }
+  }
+});
+
+test("positions in an imported scene are data", async () => {
+  const { excalidraw } = await render("@startuml\ncomponent a\n@enduml");
+  const [template] = excalidraw.elements;
+  const place = (excaliplantPosition) => ({
+    ...template,
+    customData: { excaliplantElement: { kind: "node", id: "a" }, excaliplantPosition },
+  });
+  const doc = {
+    ...excalidraw,
+    elements: [
+      place({ x: 1, y: 2, parent: '"><script>', fixed: "yes" }),
+      place({ x: '1" onload="alert(1)', y: 2 }),
+      place({ x: 1, y: 2, parent: "\u0000" }),
+      place({ x: Infinity, y: 2, fixed: true }),
+      place([1, 2]),
+      place(null),
+    ],
+  };
+  const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+  assert.deepEqual(svg.match(/data-excaliplant-key="a"[^>]*/g), [
+    'data-excaliplant-key="a" data-excaliplant-position="1 2" data-excaliplant-parent="&quot;&gt;&lt;script&gt;"',
+    'data-excaliplant-key="a"',
+    'data-excaliplant-key="a" data-excaliplant-position="1 2"',
+    'data-excaliplant-key="a"',
+    'data-excaliplant-key="a"',
+    'data-excaliplant-key="a"',
+  ]);
 });
 
 test("mcp: tool arguments cannot name files or switch on includes", async () => {
@@ -1360,6 +1483,102 @@ test(
     const title = `"onfocus=window.pwned=1 ${image}`;
     assert.deepEqual(out.names, [title, `${title} (1)`]);
     assert.equal(out.own, `${image}" onfocus="window.pwned=1`);
+    assert.equal(out.pwned, undefined);
+    assert.equal(out.images, 0);
+    assert.equal(out.polluted, null);
+    assert.deepEqual(errors, []);
+  },
+);
+
+test(
+  "enableDrag takes hostile IDs, places and colours as data",
+  {
+    skip:
+      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || process.env.SITE_SMOKE_BROWSER
+        ? false
+        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 (or SITE_SMOKE_BROWSER) to run it",
+  },
+  async (t) => {
+    const esbuild = await import("esbuild");
+    const { fileURLToPath } = await import("node:url");
+    const { chromium } = await import("playwright-core");
+    const bundle = await esbuild.build({
+      entryPoints: [fileURLToPath(new URL("../src/browser/drag.mjs", import.meta.url))],
+      bundle: true,
+      format: "iife",
+      globalName: "kit",
+      write: false,
+      logLevel: "silent",
+    });
+    const args = ["--no-sandbox"];
+    const browser = process.env.SITE_SMOKE_BROWSER
+      ? await chromium.launch({ executablePath: process.env.SITE_SMOKE_BROWSER, args })
+      : await chromium.launch({ channel: "chrome", args }).catch(() => chromium.launch({ args }));
+    t.after(() => browser.close());
+
+    const ids = [
+      "__proto__",
+      "constructor",
+      'a"]',
+      "<img src=x onerror=window.pwned=1>",
+      "toString",
+    ];
+    const result = await renderGraph({ version: 1, nodes: ids.map((id) => ({ id })) });
+    const svg = await result.toSvg({ interactive: true, embedFont: false });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setContent(`<body>${svg}</body>`);
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const out = await page.evaluate((ids) => {
+      const svg = document.querySelector("svg");
+      svg.setAttribute("data-excaliplant-path-colors", 'path=url(//x),#ffffff,"onload=');
+      const events = [];
+      svg.addEventListener("excaliplant:move", (e) => {
+        const { id, positions } = e.detail;
+        const plain = Object.getPrototypeOf(positions) === Object.prototype;
+        events.push([id, Object.keys(positions), plain]);
+      });
+      const node = (id) =>
+        [...svg.querySelectorAll("[data-excaliplant-position]")].find(
+          (el) => el.getAttribute("data-excaliplant-key") === id,
+        );
+      // Groups in a circle.
+      node("constructor").setAttribute("data-excaliplant-parent", "toString");
+      node("toString").setAttribute("data-excaliplant-parent", "constructor");
+      const stop = window.kit.enableDrag(svg, { hold: 60000 });
+      const press = (id, key) =>
+        node(id).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      let stroke;
+      for (const id of ids) {
+        press(id, "ArrowDown");
+        const mark = svg.querySelector("[data-excaliplant-drag-mark] rect:last-of-type");
+        stroke = mark.getAttribute("stroke");
+        press(id, "Enter");
+      }
+      stop();
+      // Places that are none.
+      for (const value of ["", "1", "NaN 2", "Infinity 0", "1 2 3", "x y", "<b> 1"]) {
+        for (const id of ids) node(id).setAttribute("data-excaliplant-position", value);
+        window.kit.enableDrag(svg);
+        for (const id of ids) press(id, "ArrowDown");
+      }
+      return {
+        events,
+        stroke,
+        moved: svg.querySelectorAll("[data-excaliplant-drag-mark]").length,
+        pwned: window.pwned,
+        images: document.querySelectorAll("img, image").length,
+        polluted: {}.x ?? null,
+      };
+    }, ids);
+    assert.deepEqual(
+      out.events.map(([id]) => id),
+      ids,
+    );
+    for (const [id, keys, plain] of out.events) assert.ok(keys.includes(id) && plain, id);
+    assert.equal(out.stroke, "darkorange");
+    assert.equal(out.moved, 0);
     assert.equal(out.pwned, undefined);
     assert.equal(out.images, 0);
     assert.equal(out.polluted, null);

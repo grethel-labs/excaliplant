@@ -75,6 +75,13 @@ export const SNAPSHOT_LIMITS = Object.freeze({
 });
 
 /**
+ * What a chosen position (`positions`, and `position` in graph data) may be. It
+ * stays well below `SNAPSHOT_LIMITS`, so that the layout around it can be kept.
+ * @type {Readonly<{ maxCoordinate: number }>}
+ */
+export const POSITION_LIMITS = Object.freeze({ maxCoordinate: 100_000 });
+
+/**
  * Budget for keeping an earlier layout, in counted steps instead of time, so
  * that the result does not depend on the machine. A diagram that needs more
  * gets a regular layout.

@@ -19,6 +19,10 @@
  * @property {number} [aspectRatio] Target width divided by height, when requested for layout.
  * @property {boolean} [layoutCache] `false` disables the graph layout cache for this render.
  * @property {unknown} [previousLayout] Snapshot whose positions the layout should keep. Untrusted.
+ * @property {unknown} [positions] Positions chosen for nodes and groups, by ID. Untrusted.
+ * @property {() => Promise<import("../model/layout_snapshot.mjs").LayoutSnapshot>} [regularLayout]
+ *   What `snapshot` gives for this diagram without `previousLayout` and `positions`.
+ *   It lays out and draws the same model, so call it before changing the model.
  */
 
 /**

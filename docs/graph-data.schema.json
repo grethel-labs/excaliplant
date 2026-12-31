@@ -247,6 +247,17 @@
           },
           "maxItems": 4,
           "description": "Short texts next to the status symbol, towards the left. Up to 4."
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/position"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Upper left corner of the node or group in scene coordinates. The render option positions wins over it."
         }
       }
     },
@@ -407,6 +418,22 @@
       "type": "number",
       "exclusiveMinimum": 0,
       "maximum": 20
+    },
+    "position": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "y": {
+          "type": "number",
+          "minimum": -100000,
+          "maximum": 100000
+        }
+      }
     },
     "status": {
       "type": "object",

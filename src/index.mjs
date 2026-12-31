@@ -12,6 +12,8 @@
 /** @typedef {import("./diagrams/graph/data.mjs").GraphDataHead} GraphDataHead */
 /** @typedef {import("./api.mjs").GraphOptions} GraphOptions */
 /** @typedef {import("./model/layout_snapshot.mjs").LayoutSnapshot} LayoutSnapshot */
+/** @typedef {import("./model/positions.mjs").Position} Position */
+/** @typedef {import("./model/positions.mjs").Positions} Positions */
 
 export {
   render,

@@ -345,20 +345,22 @@ function elementAttributes(el) {
   ];
   let out = ` data-excaliplant-kind="${element.kind}"`;
   for (const [name, id] of ids) {
-    if (
-      typeof id !== "string" ||
-      /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u.test(id)
-    )
-      return "";
-    // Parsers turn literal line breaks and tabs in attributes into spaces.
-    const value = escapeXml(id).replace(/[\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`);
-    out += ` data-excaliplant-${name}="${value}"`;
+    if (typeof id !== "string" || !isWritable(id)) return "";
+    out += ` data-excaliplant-${name}="${attributeText(id)}"`;
   }
   const number = edge ? element.count : element.hidden;
   if (Number.isSafeInteger(number) && number > 0)
     out += ` data-excaliplant-${edge ? "count" : "hidden"}="${number}"`;
-  return out;
+  return out + (edge ? "" : positionAttributes(el));
 }
+
+/** Whether XML can represent a text. @param {string} text */
+const isWritable = (text) =>
+  !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uD800-\uDFFF\uFFFE\uFFFF]/u.test(text);
+
+/** Parsers turn literal line breaks and tabs in attributes into spaces. @param {string} text */
+const attributeText = (text) =>
+  escapeXml(text).replace(/[\t\n\r]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The marks of nodes and groups, with their states. @type {Map<unknown, Set<unknown>>} */
 const MARK_STATES = new Map([
@@ -425,6 +427,23 @@ function toggleText(el, state) {
   if (state !== "collapsed") return "Expanded";
   const hidden = el.customData.excaliplantElement?.hidden;
   return Number.isSafeInteger(hidden) && hidden > 0 ? `Collapsed, ${hidden} hidden` : "Collapsed";
+}
+
+/**
+ * Where the node or group of a primitive is, on the one that keeps it.
+ * @param {any} el
+ */
+function positionAttributes(el) {
+  const place = el.customData?.excaliplantPosition;
+  if (!Number.isFinite(place?.x) || !Number.isFinite(place?.y)) return "";
+  const { x, y, parent, fixed } = place;
+  return (
+    ` data-excaliplant-position="${num(x)} ${num(y)}"` +
+    (typeof parent === "string" && isWritable(parent)
+      ? ` data-excaliplant-parent="${attributeText(parent)}"`
+      : "") +
+    (fixed === true ? ' data-excaliplant-fixed=""' : "")
+  );
 }
 
 /** Text that XML can carry. @param {string} value */

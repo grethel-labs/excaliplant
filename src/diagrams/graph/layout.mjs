@@ -13,7 +13,9 @@ import { GROUP_PADDING, groupMinimum, groupTop, tidyRoutes } from "./route.mjs";
 import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
-import { readLayout } from "../../model/layout_snapshot.mjs";
+import { coveredBy, pinNodes } from "./pins.mjs";
+import { readLayout, snapshotLayout } from "../../model/layout_snapshot.mjs";
+import { readPositions, warnCovered } from "../../model/positions.mjs";
 import { tabHeight, withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
@@ -318,6 +320,8 @@ const LAYER_SPACING = 64;
  * @property {boolean} [layoutCache]
  * @property {number} [aspectRatio]
  * @property {unknown} [previousLayout] Snapshot of an earlier render whose positions stay.
+ * @property {unknown} [positions] Positions chosen for nodes and groups.
+ * @property {() => Promise<import("../../model/layout_snapshot.mjs").LayoutSnapshot>} [regularLayout] Layout of the same diagram without the two options above.
  * @property {import("../../core/diagnostics.mjs").Diagnostics} [diagnostics]
  */
 
@@ -332,36 +336,101 @@ const LAYER_SPACING = 64;
 export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
   sizeEdges(model, theme);
+  const pins = readPositions(runtime.positions, model, runtime.diagnostics);
+  for (const n of model.nodes.values()) n.data.pinned = pins.has(n);
   if (runtime.previousLayout !== undefined && runtime.previousLayout !== null) {
-    const problem = await keepLayout(model, options, runtime);
+    const problem = await keepLayout(model, options, runtime, runtime.previousLayout, pins);
     if (!problem) return model;
     runtime.diagnostics?.warn(`previousLayout was not used: ${problem}`);
-    model.origin = null;
-    for (const e of model.edges) {
-      e.points = [];
-      e.labelBox = e.fromLabelBox = e.toLabelBox = null;
-    }
+    clearLayout(model);
   }
+  if (pins.size && runtime.regularLayout) {
+    const regular = await runtime.regularLayout();
+    for (const n of model.nodes.values()) n.data.pinned = pins.has(n);
+    const problem = await keepLayout(model, options, runtime, regular, pins, true);
+    if (!problem) return model;
+    runtime.diagnostics?.warn(`positions was not used: ${problem}`);
+    clearLayout(model);
+  }
+  for (const n of model.nodes.values()) n.data.pinned = false;
   await elkLayout(model, options, runtime);
   return model;
 }
 
+/** @param {GraphModel} model */
+function clearLayout(model) {
+  model.origin = null;
+  model.hiddenLayouts = null;
+  for (const e of model.edges) {
+    e.points = [];
+    e.labelBox = e.fromLabelBox = e.toLabelBox = null;
+  }
+}
+
 /**
- * Keep the positions of an earlier render and fit in what is new.
+ * Keep the positions of an earlier render, put the pinned elements where they
+ * belong and fit in what is new.
  * @param {GraphModel} model
  * @param {GraphLayoutOptions} options
  * @param {LayoutRuntime} runtime
+ * @param {unknown} layout Snapshot of the earlier render.
+ * @param {Map<GraphNode, import("../../model/positions.mjs").Position>} pins In scene coordinates.
+ * @param {boolean} [regular] The snapshot is the regular layout of this diagram.
  * @returns {Promise<string | null>} Why that is not possible, or null.
  */
-async function keepLayout(model, options, runtime) {
-  const { problem, origin, nodes, routes, hidden } = readLayout(runtime.previousLayout, model);
+async function keepLayout(model, options, runtime, layout, pins, regular = false) {
+  const problem = await arrangeWithPins(model, options, runtime, layout, pins, regular);
+  if (!problem) warnCovered(coveredBy(model.nodes.values(), pins), model, runtime.diagnostics);
+  return problem;
+}
+
+/**
+ * @param {GraphModel} model
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ * @param {unknown} layout
+ * @param {Map<GraphNode, import("../../model/positions.mjs").Position>} pins
+ * @param {boolean} regular
+ * @returns {Promise<string | null>}
+ */
+async function arrangeWithPins(model, options, runtime, layout, pins, regular) {
+  const problem = await arrangeAround(model, options, runtime, layout, pins, { regular });
+  if (!problem || !pins.size) return problem;
+  // Not everything can make way for the pinned elements. They get their place all
+  // the same, in the layout as it would be without them.
+  let base = layout;
+  if (!regular) {
+    if (await arrangeAround(model, options, runtime, layout, new Map(), {})) return problem;
+    base = snapshotLayout(model, model.origin ?? { x: 0, y: 0 });
+  }
+  return arrangeAround(model, options, runtime, base, pins, { regular, loose: true });
+}
+
+/**
+ * @param {GraphModel} model
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ * @param {unknown} layout
+ * @param {Map<GraphNode, import("../../model/positions.mjs").Position>} pins
+ * @param {{ regular?: boolean, loose?: boolean }} how
+ * @returns {Promise<string | null>} Why that is not possible, or null.
+ */
+async function arrangeAround(model, options, runtime, layout, pins, how) {
+  const { problem, origin, nodes, routes, hidden } = readLayout(layout, model);
   if (problem) return problem;
   model.hiddenLayouts = hidden;
+  if (pins.size) {
+    const placed = [...pins].map(
+      ([n, p]) => /** @type {const} */ ([n, { x: p.x - origin.x, y: p.y - origin.y }]),
+    );
+    pinNodes(nodes, new Map(placed), how);
+  }
   const failure = await arrangeGraph(model, {
     nodes,
     routes,
     nodeSpacing: options.nodeSpacing ?? NODE_SPACING,
     layerSpacing: options.layerSpacing ?? LAYER_SPACING,
+    straight: how.loose,
     layoutPart: async (partNodes, edges) => {
       const { direction, meta } = model;
       await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {

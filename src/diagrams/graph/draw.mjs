@@ -91,7 +91,15 @@ export function drawGraph(model, canvas) {
     const start = canvas.elements.length;
     const id = drawPartsOf(node, () => canvas.group(() => drawNode(node, canvas, theme, headers)));
     if (id) ids.set(node.id, id);
-    if (canvas.elements.length > start) firsts.set(node.id, canvas.elements[start]);
+    if (canvas.elements.length === start) continue;
+    const first = canvas.elements[start];
+    firsts.set(node.id, first);
+    canvas.markPosition(first, {
+      x: node.x,
+      y: node.y,
+      parent: node.parent ? identities.nodes.get(node.parent.id).element.id : null,
+      fixed: node.data.pinned === true,
+    });
   }
   // Edge label backdrops take the colour of the innermost container below them.
   const containers = nodes.filter((n) => n.container).sort((a, b) => b.depth - a.depth);
