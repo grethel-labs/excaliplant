@@ -51,3 +51,21 @@ export class LimitError extends ExcaliplantError {
     this.name = "LimitError";
   }
 }
+
+/**
+ * Raised when structured graph data (`renderGraph`) is invalid. The message
+ * starts with the JSON path of the offending value, such as `nodes[3].parent`.
+ * @public
+ */
+export class GraphDataError extends ParseError {
+  /**
+   * @param {string} path JSON path of the invalid value; empty for the document itself.
+   * @param {string} message
+   */
+  constructor(path, message) {
+    super(`${path || "Graph data"}: ${message}`, { code: "INVALID_GRAPH_DATA" });
+    this.name = "GraphDataError";
+    /** JSON path of the invalid value, e.g. `edges[0].to`. Empty for the document itself. */
+    this.path = path;
+  }
+}

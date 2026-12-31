@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { render, preprocessText } from "../src/index.mjs";
+import { render, renderGraph, preprocessText, GraphDataError } from "../src/index.mjs";
 import { LimitError } from "../src/core/errors.mjs";
 import { maxIdLength } from "../src/core/limits.mjs";
 import { Canvas } from "../src/draw/canvas.mjs";
@@ -367,6 +367,166 @@ test("SVG tooltips escape markup and replace invalid XML characters", async () =
     assert.ok(markup.includes(title));
     assert.doesNotMatch(markup, /<script|\u0000|\uD800/u);
   }
+});
+
+test("graph data: hostile IDs, keys and names stay data", async () => {
+  const hostile = [
+    "__proto__",
+    "constructor",
+    "toString",
+    "hasOwnProperty",
+    '"><script>alert(1)</script>',
+  ];
+  const data = JSON.parse(
+    JSON.stringify({
+      version: 1,
+      nodes: [
+        ...hostile.map((id, i) => ({
+          id,
+          label: id,
+          parent: i === 4 ? "__proto__" : undefined,
+          hook: i < 4 ? id : undefined,
+          classes: i < 4 ? [id] : undefined,
+        })),
+      ],
+      edges: hostile.slice(1).map((id, i) => ({ from: hostile[i], to: id, hook: undefined })),
+    }),
+  );
+  const result = await renderGraph(data, { theme: "plain" });
+  assert.equal(result.model.nodes.size, hostile.length);
+  assert.deepEqual({}.polluted, undefined);
+  assert.equal(
+    Object.getPrototypeOf(result.model.nodes.get("__proto__")).constructor.name,
+    "GraphNode",
+  );
+  const svg = await result.toSvg({ interactive: true, embedFont: false });
+  assert.doesNotMatch(svg, /<script|\sonload="/);
+  // Keys that JSON.parse creates are reported and never applied.
+  const polluted = JSON.parse(
+    '{"version":1,"__proto__":{"nodes":[{"id":"x"}]},"constructor":{"prototype":{"polluted":1}},"nodes":[{"id":"a","__proto__":{"label":"p"},"colors":{"__proto__":{"fill":"red"}}}]}',
+  );
+  const clean = await renderGraph(polluted, { theme: "plain" });
+  assert.equal(clean.model.nodes.size, 1);
+  assert.equal(clean.model.nodes.get("a").label, "a");
+  assert.deepEqual(clean.model.nodes.get("a").colors, {});
+  assert.equal(clean.diagnostics.length, 4);
+  assert.equal({}.polluted, undefined);
+  assert.equal({}.fill, undefined);
+  // Unknown values are never walked, so a cyclic one is harmless.
+  const cyclic = { version: 1, nodes: [{ id: "a" }], extra: {} };
+  cyclic.extra.self = cyclic;
+  assert.equal((await renderGraph(cyclic)).diagnostics.length, 1);
+});
+
+test("graph data: colours that are not colours are refused before they reach SVG", async () => {
+  for (const colour of [
+    'red"onload="alert(1)',
+    "url(javascript:alert(1))",
+    "#12",
+    "rgb(0,0,0)",
+    "red;line:blue",
+    `#${"a".repeat(10_000)}`,
+    "",
+    3,
+    null,
+  ]) {
+    for (const data of [
+      { version: 1, nodes: [{ id: "a", colors: { fill: colour } }] },
+      { version: 1, nodes: [{ id: "a", colors: { stroke: colour } }] },
+      { version: 1, nodes: [{ id: "a", colors: { text: colour } }] },
+      {
+        version: 1,
+        nodes: [{ id: "a" }, { id: "b" }],
+        edges: [{ from: "a", to: "b", colors: { stroke: colour } }],
+      },
+    ]) {
+      await assert.rejects(renderGraph(data), (error) => {
+        assert.ok(error instanceof GraphDataError, String(error));
+        assert.match(error.path, /^(nodes\[0\]|edges\[0\])\.colors\.(fill|stroke|text)$/);
+        return true;
+      });
+    }
+  }
+  const result = await renderGraph({
+    version: 1,
+    nodes: [{ id: "a", colors: { fill: "Red", stroke: "#0F0", text: "#112233cc" } }],
+  });
+  const svg = await result.toSvg({ embedFont: false });
+  assert.match(svg, /#ff0000/);
+  assert.doesNotMatch(svg, /onload|javascript/);
+});
+
+test("graph data: only http(s) and mailto links are accepted, and they are escaped", async () => {
+  for (const link of [
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:x",
+    "file:///etc/passwd",
+    "//example.org",
+    "https://example.org/a b",
+    "https://example.org/\n",
+    " https://example.org",
+    "https:",
+    "",
+    7,
+  ]) {
+    await assert.rejects(
+      renderGraph({ version: 1, nodes: [{ id: "a", link }] }),
+      (error) => error instanceof GraphDataError && error.path === "nodes[0].link",
+      String(link),
+    );
+  }
+  const result = await renderGraph({
+    version: 1,
+    nodes: [{ id: "a", link: 'https://example.org/"><script>alert(1)</script>' }],
+  });
+  const svg = await result.toSvg({ interactive: true, embedFont: false });
+  assert.doesNotMatch(svg, /<script/);
+  assert.match(svg, /href="https:\/\/example\.org\/&quot;&gt;&lt;script&gt;/);
+});
+
+test("graph data: labels are never parsed as PlantUML, and texts and sizes are bounded", async () => {
+  const result = await renderGraph({
+    version: 1,
+    title: "@enduml",
+    nodes: [
+      {
+        id: "a",
+        label: "@enduml\nnode Injected\nA --> Injected : x\n!include /etc/passwd\n!define X 1",
+      },
+    ],
+  });
+  assert.deepEqual(result.diagnostics, []);
+  assert.equal(result.model.nodes.size, 1);
+  assert.equal(result.model.edges.length, 0);
+  // Sizes: a huge array is refused before it is read, texts and the total are capped.
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: new Array(2 ** 32 - 1) }),
+    (error) => error instanceof LimitError,
+  );
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: [{ id: "a" }], edges: new Array(2 ** 32 - 1) }),
+    (error) => error instanceof LimitError,
+  );
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: [{ id: "a", tooltip: "x".repeat(10_001) }] }),
+    (error) => error instanceof LimitError && /nodes\[0\]\.tooltip/.test(error.message),
+  );
+  const many = Array.from({ length: 300 }, (_, i) => ({ id: `n${i}`, label: "x".repeat(9_999) }));
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: many }, { limits: { maxInputBytes: 1_000_000 } }),
+    (error) => error instanceof LimitError && /exceeds 1000000 characters/.test(error.message),
+  );
+  // Nesting is bounded, so a chain cannot overflow the stack in validation or layout.
+  const chain = Array.from({ length: 4_000 }, (_, i) => ({
+    id: `n${i}`,
+    parent: i ? `n${i - 1}` : null,
+  }));
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: chain }),
+    (error) => error instanceof LimitError && !(error instanceof RangeError),
+  );
 });
 
 test("mcp: tool arguments cannot name files or switch on includes", async () => {

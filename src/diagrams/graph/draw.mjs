@@ -105,7 +105,10 @@ export function drawGraph(model, canvas) {
     const { element, token } = identities.edges.get(v.edge.id);
     canvas.withElement(
       element,
-      () => drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt),
+      () =>
+        canvas.withHookAlias(v.edge.data.hookAlias, () =>
+          drawEdge(v.edge, v.from, v.to, canvas, ids, v.pts, obstacles, backgroundAt),
+        ),
       token,
     );
   }

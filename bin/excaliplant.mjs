@@ -9,6 +9,7 @@ import { readThemeEnvironment } from "../src/draw/theme_env.mjs";
 import {
   render,
   renderAll,
+  renderGraph,
   listDiagramTypes,
   defaultRegistry,
   THEME_NAMES,
@@ -24,6 +25,7 @@ Usage:
   excaliplant [input.puml] [-o output] [options]
   excaliplant --project <dir> [files relative to dir] [-o output] [options]
   cat diagram.puml | excaliplant -f svg > diagram.svg
+  excaliplant --graph-data [graph.json] [-o output] [options]   (graph data in JSON, see docs/graph-data.md)
   excaliplant markdown <file.md> [-i | -o out.md] [--mode inline|file]   (see: excaliplant markdown --help)
   excaliplant skills install --tool <claude|codex|gemini|opencode|cursor|copilot|all>   (see: excaliplant skills list)
   excaliplant mcp [--http <port>]   (MCP server on stdio; same as excaliplant-mcp)
@@ -41,6 +43,8 @@ Options:
       --seed <value>        Seed for stroke wobble and element ids
       --page <n>            Page of a newpage document (0-based)
       --all                 Render every @start…@end block
+      --graph-data          Read the input as graph data (JSON) instead of PlantUML; see docs/graph-data.md.
+                            Not @startjson, which draws a JSON document as tables
       --project <dir>       Discover entry diagrams and resolve includes within this directory
       --include-dir <dir>   Allow !include of files below <dir>
   -D, --define NAME=value   Predefine a preprocessor variable (repeatable)
@@ -120,6 +124,9 @@ function parseArgs(argv) {
         break;
       case "--all":
         opts.all = true;
+        break;
+      case "--graph-data":
+        opts.graphData = true;
         break;
       case "--include-dir":
         opts.includeDir = next();
@@ -311,6 +318,15 @@ async function main() {
   const format = opts.format ?? (ext === "svg" || ext === "png" ? ext : "excalidraw");
   if (!["svg", "png", "excalidraw", "json"].includes(format))
     throw new Error(`Unknown format ${format}`);
+  if (opts.graphData) {
+    const conflict = ["project", "all", "includeDir", "page"].find(
+      (name) => opts[name] !== undefined,
+    );
+    if (conflict || Object.keys(opts.defines).length || projectRoot)
+      throw new Error(
+        "--graph-data cannot be combined with --project, --all, --include-dir, --page or -D",
+      );
+  }
   const legacyIncludes = opts.includeDir ? openProject(opts.includeDir) : null;
   const renderOptions = {
     theme: opts.theme,
@@ -328,7 +344,18 @@ async function main() {
   };
   let results;
   let total;
-  if (projectRoot) {
+  if (opts.graphData) {
+    if (inputStat?.size > limit) throw new Error(`Input exceeds ${limit} bytes`);
+    const source = inputStat ? readFileSync(opts.input, "utf8") : await readStdin(limit);
+    let data;
+    try {
+      data = JSON.parse(source);
+    } catch (error) {
+      throw new Error(`Graph data is not valid JSON: ${error.message}`);
+    }
+    results = [{ result: await renderGraph(data, renderOptions), sourcePath: "", index: 0 }];
+    total = 1;
+  } else if (projectRoot) {
     const project = prepareProject(
       openProject(projectRoot),
       opts.project ? opts.inputs : opts.inputs.slice(1),

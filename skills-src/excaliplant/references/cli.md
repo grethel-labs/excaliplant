@@ -26,6 +26,14 @@ The first `@start…@end` block is rendered. `--all` renders every block and `--
 npx -y @grethel-labs/excaliplant blocks.puml --all -o out-{n}.svg
 ```
 
+## Graph data
+
+`--graph-data` reads JSON that describes nodes, groups and edges instead of PlantUML. Labels are shown as written. It is not `@startjson`, which draws a JSON document as tables. The format is in `docs/graph-data.md` of the package repository.
+
+```sh
+npx -y @grethel-labs/excaliplant --graph-data network.json -o network.svg
+```
+
 ## Projects
 
 Pass a directory or use `--project <dir>` to discover complete diagram files.

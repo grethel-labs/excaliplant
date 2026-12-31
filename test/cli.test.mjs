@@ -226,3 +226,60 @@ test("reports errors with a non-zero exit code", () => {
   assert.match(run(["--list-types"]).stdout, /sequence/);
   assert.match(run(["--help"]).stdout, /Usage/);
 });
+
+test("--graph-data renders graph data from a file and from stdin", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "excaliplant-"));
+  const data = JSON.stringify({
+    version: 1,
+    nodes: [{ id: "a", label: "**A**" }, { id: "b" }],
+    edges: [{ from: "a", to: "b", endHead: "arrow" }],
+  });
+  const input = path.join(dir, "graph.json");
+  writeFileSync(input, data);
+  const file = run(["--graph-data", input, "-o", path.join(dir, "g.svg")]);
+  assert.equal(file.status, 0, file.stderr);
+  assert.match(readFileSync(path.join(dir, "g.svg"), "utf8"), /\*\*A\*\*/);
+  const stdin = run(["--graph-data"], data);
+  assert.equal(stdin.status, 0, stdin.stderr);
+  const document = JSON.parse(stdin.stdout);
+  assert.equal(document.type, "excalidraw");
+  assert.ok(document.elements.some((el) => el.text === "**A**"));
+  assert.equal(run(["--graph-data", "--clean", "-f", "svg", "-t", "dark"], data).status, 0);
+});
+
+test("--graph-data reports invalid JSON, invalid data and unknown fields", () => {
+  const notJson = run(["--graph-data"], "{ nodes");
+  assert.equal(notJson.status, 1);
+  assert.match(notJson.stderr, /Graph data is not valid JSON/);
+  const invalid = run(["--graph-data"], '{"version":1,"nodes":[{"id":"a","parent":"ghost"}]}');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /nodes\[0\]\.parent: unknown node "ghost"/);
+  const unknown = '{"version":1,"nodes":[{"id":"a","status":"ok"}]}';
+  const warned = run(["--graph-data"], unknown);
+  assert.equal(warned.status, 0);
+  assert.match(warned.stderr, /warning: nodes\[0\]: unknown field "status"/);
+  assert.equal(run(["--graph-data", "-q"], unknown).stderr, "");
+  const strict = run(["--graph-data", "--strict"], unknown);
+  assert.equal(strict.status, 1);
+  assert.match(strict.stderr, /nodes\[0\]: unknown field "status"/);
+  const big = run(["--graph-data", "--max-input-bytes", "20"], '{"version":1,"nodes":[]}');
+  assert.equal(big.status, 1);
+  assert.match(big.stderr, /exceeds 20 bytes/);
+});
+
+test("--graph-data cannot be combined with PlantUML-only options", () => {
+  for (const extra of [
+    ["--all"],
+    ["--page", "1"],
+    ["-D", "X=1"],
+    ["--include-dir", "."],
+    ["--project", "."],
+  ]) {
+    const r = run(["--graph-data", ...extra], '{"version":1,"nodes":[]}');
+    assert.equal(r.status, 1, extra.join(" "));
+    assert.match(r.stderr, /--graph-data cannot be combined/);
+  }
+  // Without the flag the same text is PlantUML, which does not understand it.
+  assert.match(run([], '{"version":1,"nodes":[]}').stderr, /Ignored unrecognised line/);
+  assert.match(run(["--help"]).stdout, /--graph-data\s+Read the input as graph data/);
+});

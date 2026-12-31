@@ -7,9 +7,10 @@
 import { extractBlocks } from "./core/source.mjs";
 import { LimitError, ParseError } from "./core/errors.mjs";
 import { resolveLimits } from "./core/limits.mjs";
-import { renderBlock, parseBlock } from "./core/pipeline.mjs";
+import { renderBlock, renderParsed, parseBlock, parseStructured } from "./core/pipeline.mjs";
 import { DiagramRegistry } from "./core/registry.mjs";
 import { BUILTIN_DIAGRAMS } from "./diagrams/index.mjs";
+import { buildGraphModel, graphDataModule } from "./diagrams/graph/data.mjs";
 
 /** @typedef {import("./core/pipeline.mjs").RenderOptions} RenderOptions */
 
@@ -110,6 +111,30 @@ export async function render(source, options = {}) {
   const index = pickBlock(blocks, options.block);
   const out = await renderBlock(blocks[index], options.registry ?? defaultRegistry, options, index);
   return new RenderResult({ ...out, name: blocks[index].name });
+}
+
+/**
+ * Options of {@link renderGraph}: the rendering options that apply to data.
+ * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "layoutCache">} GraphOptions
+ */
+
+/**
+ * Render a diagram from structured graph data, with the layout and drawing
+ * of every graph diagram. The data is a plain object (for example
+ * `JSON.parse` output), checked against the format in `docs/graph-data.md`;
+ * labels are shown as written. Not related to `@startjson`, which draws a
+ * JSON document as tables.
+ * @param {import("./diagrams/graph/data.mjs").GraphData} data
+ * @param {GraphOptions} [options]
+ * @returns {Promise<RenderResult>}
+ * @throws {import("./core/errors.mjs").GraphDataError} Naming the JSON path of invalid data.
+ * @throws {LimitError} For data above the limits.
+ * @public
+ */
+export async function renderGraph(data, options = {}) {
+  const parsed = parseStructured(graphDataModule, (ctx) => buildGraphModel(data, ctx), options);
+  const out = await renderParsed(parsed, options, 0);
+  return new RenderResult({ ...out, name: null });
 }
 
 /**
