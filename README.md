@@ -237,7 +237,24 @@ reference backdrop. Text pairs require 4.5:1 and graphic pairs require 3:1.
 | `DiagramRegistry`, `defineDiagram`        | Register your own diagram modules                                 |
 | `THEMES`, `THEME_NAMES`, `DEFAULT_LIMITS` | Built-in themes and resource limits                               |
 
-`RenderResult` has `kind`, `name`, `excalidraw`, `diagnostics`, `pages`, `model`, `toJSON()`, `toSvg({ padding, background, embedFont, interactive })` and `toPng({ width, scale, background })`.
+`RenderResult` has `kind`, `name`, `excalidraw`, `diagnostics`, `pages`, `model`, `toJSON()`, `toSvg({ padding, background, embedFont, fontUrl, interactive })` and `toPng({ width, scale, background })`.
+
+### Bundling for the browser
+
+Vite, esbuild, webpack and Rollup bundle `@grethel-labs/excaliplant` and `@grethel-labs/excaliplant/svg` for the browser with no plugin or alias. The package selects browser variants through the standard `browser` condition (`imports` for the font and PNG modules, `exports` for `./png`):
+
+- Excalifont is part of the bundle (about 33 KB), so SVG output works offline and no file is read or fetched.
+- `toPng()` rejects with an `ExcaliplantError` with code `PNG_UNAVAILABLE`. resvg is never bundled. Draw the SVG onto a canvas to get a PNG.
+- To load the font from your own URL instead of embedding it, pass `fontUrl` to `toSvg()`. The rule gets `font-display: swap`. A URL must be `https:`, `http:`, `blob:`, `data:font/` or relative; anything else throws `INVALID_FONT_URL`.
+
+```js
+import { render } from "@grethel-labs/excaliplant";
+
+const result = await render(source);
+const svg = await result.toSvg({ fontUrl: "/assets/Excalifont-Regular.woff2" });
+```
+
+Node keeps reading the font from disk and `toPng()` keeps working there.
 
 ### Target aspect ratio
 
