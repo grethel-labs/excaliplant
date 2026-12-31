@@ -207,5 +207,9 @@ export function statusAlt({ state, text }) {
  * @property {number} [limit] Where badges on the left of the symbol must stop: the left edge of the shape, or the right end of a title. A badge that would reach beyond it moves to a row above, or with `spill` to the right of the symbol.
  * @property {"left" | "right"} [badges] Which side of the symbol the badges take. Default `left`. Icons and ellipses take `right`, so the badges do not cover them.
  * @property {number} [maxWidth] Widest badge. A longer text is cut with an ellipsis, and the text alternative keeps all of it. Default 140.
+ * @property {boolean} [free] Badges do not keep clear of the symbol, because the symbol is elsewhere. Used by `alternatives`.
+ * @property {Partial<MarkAnchor>[]} [alternatives] Other places for the badges, tried in order when the first covers an edge end or a mark. The symbol never moves.
+ * @property {{ x: number, y: number, w: number, h: number }[]} [avoid] Boxes the badges keep off, such as the ends of the edges of this node.
+ * @property {{ x: number, y: number, w: number, h: number }[]} [taken] Boxes of marks already drawn. Marks drawn here are added to it.
  * @property {boolean} [spill] Continue to the right of the symbol instead of in a row above. For groups, whose titles lie above them.
  */

@@ -665,3 +665,104 @@ test("a badge wider than its shape is cut with an ellipsis and keeps its full te
   assert.ok(shown.text.length < text.length);
   assert.ok(doc.elements.some((e) => e.customData?.excaliplantMark?.alt === `Badge: ${text}`));
 });
+
+test("badges keep off the ends of the edges of their node", async () => {
+  const { GRAPH_DATA_SHAPES } = await import("../src/diagrams/graph/data.mjs");
+  const sets = [["1"], ["12k", "replica"], ["1 update", "prod", "a long badge text here"]];
+  const END = 20;
+  const failures = [];
+  let checked = 0;
+  for (const direction of ["TB", "LR"]) {
+    for (const shape of GRAPH_DATA_SHAPES) {
+      if (["package", "folder", "frame", "port"].includes(shape)) continue;
+      for (const incoming of [1, 2, 3, 4]) {
+        const badges = sets[incoming % sets.length];
+        const nodes = [
+          { id: "t", label: "Target", shape, status: { state: "error" }, badges },
+          ...Array.from({ length: incoming }, (_, i) => ({ id: `s${i}`, label: `S${i}` })),
+        ];
+        const edges = nodes.slice(1).map((n) => ({ from: n.id, to: "t", endHead: "arrow" }));
+        let doc;
+        try {
+          doc = (await renderGraph({ version: 1, direction, nodes, edges }, { theme: "plain" }))
+            .excalidraw;
+        } catch (error) {
+          if (!(error instanceof GraphDataError)) throw error;
+          continue;
+        }
+        const own = (e) => e.customData?.excaliplantElement?.id === "t";
+        const target = doc.elements.find((e) => own(e) && !e.customData?.excaliplantMark);
+        const boxes = doc.elements.filter(
+          (e) =>
+            own(e) && e.customData?.excaliplantMark?.kind === "badge" && e.type === "rectangle",
+        );
+        const lines = doc.elements.filter(
+          (e) => e.points && !own(e) && !e.customData?.excaliplantMark,
+        );
+        for (const line of lines) {
+          const pts = line.points.map(([px, py]) => [line.x + px, line.y + py]);
+          // The end that is nearer to the target.
+          const cx = target.x + target.width / 2;
+          const cy = target.y + target.height / 2;
+          const d = (p) => Math.hypot(p[0] - cx, p[1] - cy);
+          if (d(pts[0]) < d(pts[pts.length - 1])) pts.reverse();
+          if (d(pts[pts.length - 1]) > Math.max(target.width, target.height)) continue;
+          const near = [pts[pts.length - 1]];
+          let left = END;
+          for (let i = pts.length - 1; i > 0 && left > 0; i--) {
+            const [ax, ay] = pts[i];
+            const [bx, by] = pts[i - 1];
+            const len = Math.hypot(bx - ax, by - ay);
+            near.push(
+              len <= left
+                ? pts[i - 1]
+                : [ax + ((bx - ax) * left) / len, ay + ((by - ay) * left) / len],
+            );
+            left -= len;
+          }
+          const x0 = Math.min(...near.map((p) => p[0]));
+          const x1 = Math.max(...near.map((p) => p[0]));
+          const y0 = Math.min(...near.map((p) => p[1]));
+          const y1 = Math.max(...near.map((p) => p[1]));
+          checked++;
+          for (const b of boxes) {
+            if (
+              b.x < x1 - 0.01 &&
+              b.x + b.width > x0 + 0.01 &&
+              b.y < y1 - 0.01 &&
+              b.y + b.height > y0 + 0.01
+            )
+              failures.push(`${direction} ${shape} ${incoming} edges: a badge covers an edge end`);
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 50, `only ${checked} edge ends were checked`);
+  assert.deepEqual(failures, []);
+});
+
+test("the badge place is the first free one, and the symbol stays in its corner", async () => {
+  const nodes = [
+    { id: "t", label: "Target", status: { state: "ok" }, badges: ["12k"] },
+    { id: "s", label: "Source" },
+  ];
+  const place = async (edges) => {
+    const doc = (await renderGraph({ version: 1, nodes, edges }, { theme: "plain" })).excalidraw;
+    const own = (e) => e.customData?.excaliplantElement?.id === "t";
+    const badge = doc.elements.find(
+      (e) => own(e) && e.customData?.excaliplantMark?.kind === "badge" && e.type === "rectangle",
+    );
+    const body = doc.elements.find((e) => own(e) && !e.customData?.excaliplantMark);
+    const symbol = doc.elements.find(
+      (e) => own(e) && e.customData?.excaliplantMark?.kind === "status",
+    );
+    return { badge, body, symbol };
+  };
+  const free = await place([]);
+  assert.ok(free.badge.x + free.badge.width <= free.symbol.x + 1, "free: left of the symbol");
+  const hit = await place([{ from: "s", to: "t", endHead: "arrow" }]);
+  assert.equal(hit.symbol.x - hit.body.x, free.symbol.x - free.body.x);
+  assert.equal(hit.symbol.y - hit.body.y, free.symbol.y - free.body.y);
+  assert.ok(hit.badge.x >= hit.symbol.x + hit.symbol.width - 1 || hit.badge.y !== free.badge.y);
+});

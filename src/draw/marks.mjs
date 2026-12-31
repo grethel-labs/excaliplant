@@ -76,16 +76,42 @@ export function drawMarks(canvas, alias, anchor, first) {
     );
   }
   const badges = marks?.badges ?? [];
+  if (status || reserved) anchor.taken?.push(boxAround(anchor.x, anchor.y, STATUS_SIZE));
   if (badges.length) {
-    canvas.withPart("badges", () =>
-      drawBadges(
-        canvas,
-        badges.map((badge) => badge.text),
-        anchor,
-        status !== undefined || reserved,
-      ),
-    );
+    const texts = badges.map((badge) => badge.text);
+    const hasSymbol = status !== undefined || reserved;
+    const chosen = chooseBadges(canvas, texts, anchor, hasSymbol);
+    anchor.taken?.push(...chosen.boxes);
+    canvas.withPart("badges", () => paintBadges(canvas, texts, chosen));
   }
+}
+
+/** @param {number} x @param {number} y @param {number} size */
+const boxAround = (x, y, size) => ({ x: x - size / 2, y: y - size / 2, w: size, h: size });
+
+/** @param {Box} a @param {Box} b */
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/**
+ * Lay the badges out at the first place that covers no edge end and no mark
+ * already drawn: the anchor itself, then each of `anchor.alternatives`. If every
+ * place is taken, the first one is used. Only the boxes of this node are compared
+ * with the list the caller gives, so the choice is cheap and always the same.
+ * @param {Canvas} canvas
+ * @param {string[]} texts
+ * @param {MarkAnchor} anchor
+ * @param {boolean} hasSymbol
+ */
+function chooseBadges(canvas, texts, anchor, hasSymbol) {
+  const variants = [anchor, ...(anchor.alternatives ?? []).map((v) => ({ ...anchor, ...v }))];
+  const blocked = [...(anchor.avoid ?? []), ...(anchor.taken ?? [])];
+  let first;
+  for (const variant of variants) {
+    const laid = layoutBadges(canvas, texts, variant, variant.free ? false : hasSymbol);
+    first ??= laid;
+    if (!laid.boxes.some((box) => blocked.some((other) => overlaps(box, other)))) return laid;
+  }
+  return /** @type {NonNullable<typeof first>} */ (first);
 }
 
 /**
@@ -121,6 +147,8 @@ function drawStatus(canvas, state, anchor) {
   }
 }
 
+/** @typedef {{ x: number, y: number, w: number, h: number }} Box */
+
 /** Widest badge when the shape does not say otherwise. */
 const DEFAULT_MAX_BADGE = 140;
 
@@ -152,7 +180,7 @@ function fitText(text, width) {
  * @param {MarkAnchor} anchor
  * @param {boolean} afterSymbol Keep clear of the symbol, which is there or has its place reserved.
  */
-function drawBadges(canvas, texts, anchor, afterSymbol) {
+function layoutBadges(canvas, texts, anchor, afterSymbol) {
   const s = roleStyle(canvas.theme, "badge");
   const cap = anchor.maxWidth ?? DEFAULT_MAX_BADGE;
   const shown = texts.map((text) => fitText(text, cap - 10));
@@ -214,10 +242,27 @@ function drawBadges(canvas, texts, anchor, afterSymbol) {
       }
     }
   }
-  for (const { index, left, row: at } of placed.sort((a, b) => a.index - b.index)) {
+  const list = placed.sort((a, b) => a.index - b.index);
+  const boxes = list.map(({ index, left, row: at }) => ({
+    x: left,
+    y: anchor.y - at * ROW_STEP - BADGE_HEIGHT / 2,
+    w: widths[index],
+    h: BADGE_HEIGHT,
+  }));
+  return { shown, widths, list, boxes, s };
+}
+
+/**
+ * @param {Canvas} canvas
+ * @param {string[]} texts
+ * @param {ReturnType<typeof layoutBadges>} laid
+ */
+function paintBadges(canvas, texts, laid) {
+  const { shown, widths, list, s } = laid;
+  for (const [n, { index, left }] of list.entries()) {
     const width = widths[index];
     const text = shown[index];
-    const cy = anchor.y - at * ROW_STEP;
+    const cy = laid.boxes[n].y + BADGE_HEIGHT / 2;
     canvas.markPart({ kind: "badge", alt: `Badge: ${texts[index]}` }, () => {
       canvas.rect(left, cy - BADGE_HEIGHT / 2, width, BADGE_HEIGHT, {
         fill: s.fill,

@@ -10,7 +10,7 @@ import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
 import { drawMarks } from "../../draw/marks.mjs";
-import { STATUS_SIZE } from "../../draw/status.mjs";
+import { BADGE_HEIGHT, STATUS_SIZE } from "../../draw/status.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
@@ -123,8 +123,23 @@ export function drawGraph(model, canvas) {
     drawPartsOf(node, () => canvas.withPart("title", () => draw(obstacles, backgroundAt)));
   // Status and badges on top of everything. They take no part in the layout.
   if (canvas.marks.size || canvas.liveStatus) {
-    for (const node of nodes)
-      drawPartsOf(node, () => drawMarks(canvas, node.id, markAnchor(node), firsts.get(node.id)));
+    /** @type {Map<string, { x: number, y: number, w: number, h: number }[]>} */
+    const ends = new Map();
+    for (const v of visible) {
+      for (const [node, pts, head] of [
+        [v.from, v.pts, v.edge.startHead],
+        [v.to, [...v.pts].reverse(), v.edge.endHead],
+      ]) {
+        const list = ends.get(node.id) ?? [];
+        list.push(edgeEnd(pts, !!head));
+        ends.set(node.id, list);
+      }
+    }
+    const taken = [];
+    for (const node of nodes) {
+      const anchor = { ...markAnchor(node), avoid: ends.get(node.id), taken };
+      drawPartsOf(node, () => drawMarks(canvas, node.id, anchor, firsts.get(node.id)));
+    }
   }
 }
 
@@ -141,7 +156,88 @@ export function drawGraph(model, canvas) {
  * @returns {import("../../draw/status.mjs").MarkAnchor}
  */
 export function markAnchor(node) {
-  return { ...placeMarks(node), maxWidth: Math.max(80, node.width) };
+  const anchor = { ...placeMarks(node), maxWidth: Math.max(80, node.width) };
+  return { ...anchor, alternatives: alternativesFor(node, anchor) };
+}
+
+/** How much of a line next to its end the badges keep clear of. */
+const END_LENGTH = 20;
+
+/**
+ * The box around the last stretch of an edge at a node, with its head.
+ * @param {[number, number][]} pts The edge, starting at the node.
+ * @param {boolean} head
+ */
+function edgeEnd(pts, head) {
+  const near = [pts[0]];
+  let left = END_LENGTH;
+  for (let i = 1; i < pts.length && left > 0; i++) {
+    const [ax, ay] = pts[i - 1];
+    const [bx, by] = pts[i];
+    const d = Math.hypot(bx - ax, by - ay);
+    if (d <= left) near.push(pts[i]);
+    else near.push([ax + ((bx - ax) * left) / d, ay + ((by - ay) * left) / d]);
+    left -= d;
+  }
+  const pad = head ? 7 : 3;
+  const xs = near.map((p) => p[0]);
+  const ys = near.map((p) => p[1]);
+  const x = Math.min(...xs) - pad;
+  const y = Math.min(...ys) - pad;
+  return { x, y, w: Math.max(...xs) + pad - x, h: Math.max(...ys) + pad - y };
+}
+
+/**
+ * Where the badges go when the first place covers an edge end: to the right of
+ * the symbol, outward, then along the bottom edge at the right corner.
+ * @param {GraphNode} node
+ * @param {import("../../draw/status.mjs").MarkAnchor} anchor
+ * @returns {Partial<import("../../draw/status.mjs").MarkAnchor>[]}
+ */
+function alternativesFor(node, anchor) {
+  const { x, y, width: w, height: h } = node;
+  const out = x + w + Math.max(w, 160);
+  const geo = node.data.geo;
+  /** @type {Partial<import("../../draw/status.mjs").MarkAnchor>[]} */
+  const list = [];
+  // One row, however long: a second row would stand above the shape, where edges arrive.
+  list.push({ badges: "right", limit: Infinity, spill: false });
+  if (geo?.placement === "below") {
+    // Beside the lower half of the icon, above its label.
+    const [iw, ih] = geo.icon;
+    const bx = x + (w + iw) / 2 + 2;
+    list.push({
+      x: bx,
+      y: y + ih - BADGE_HEIGHT / 2,
+      badges: "right",
+      free: true,
+      limit: out,
+      spill: false,
+    });
+    return list;
+  }
+  const round =
+    node.shape === "usecase" ||
+    node.shape === "circle" ||
+    node.shape === "cloud" ||
+    node.data.round;
+  if (round || node.shape === "diamond") {
+    const k = node.shape === "diamond" ? 0.25 : Math.SQRT1_2 / 2;
+    const bx = node.shape === "diamond" ? x + w * 0.75 : x + w / 2 + w * k;
+    const by = node.shape === "diamond" ? y + h * 0.75 : y + h / 2 + h * k;
+    list.push({ x: bx, y: by, badges: "right", free: true, limit: out, spill: false });
+  } else {
+    const lift = node.container ? -6 : 0;
+    list.push({
+      x: x + w - 3,
+      y: y + h + lift,
+      badges: "left",
+      free: true,
+      limit: x,
+      spill: false,
+    });
+  }
+  return list;
 }
 
 /** @param {GraphNode} node @returns {import("../../draw/status.mjs").MarkAnchor} */

@@ -13,6 +13,14 @@ moves nothing, and they are placed so that they keep away from labels and titles
 - **Icons and ellipses** (`actor`, `interface`, `usecase`, `cloud` and others):
   the symbol sits on the icon or on the outline, and the badges go to its right
   so that they do not cover the shape.
+- **Choosing the place:** the symbol always stays in its corner. The badge row
+  takes the first place where it covers no edge end (the last 20 px of a line
+  of that node, with its head), no other mark, and no label: 1. as described
+  above, 2. to the right of the symbol, outward, in one row, 3. along the bottom
+  edge at the right corner (beside the lower half of the icon for icons). If no
+  place is free, the first one is used. Only the edges of that node are looked
+  at, so the choice is cheap and always the same. `setStatus` draws only the
+  symbol and does not move anything.
 - A badge wider than its shape is cut with an ellipsis. The text alternative
   keeps the whole text.
 
