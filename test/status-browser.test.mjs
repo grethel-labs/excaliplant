@@ -197,6 +197,32 @@ test("setStatus works on a mounted diagram and follows updates", inBrowser, asyn
   assert.equal(result.error, "TypeError");
 });
 
+test("resetStatus gives a node the status of the scene back", inBrowser, async (t) => {
+  const page = await open(t);
+  const doc = await scene(source(), { liveStatus: true });
+  const out = await page.evaluate((doc) => {
+    const { svg } = live.mountDiagram(document.querySelector("main"), doc);
+    const shown = () => [
+      svg.querySelectorAll("[data-excaliplant-live-status]").length,
+      svg.querySelectorAll('[data-excaliplant-mark="status"][display="none"]').length > 0,
+    ];
+    const nothing = live.resetStatus(svg, "b");
+    live.setStatus(svg, "a", { state: "error" });
+    live.setStatus(svg, "b", null);
+    const set = shown();
+    const reset = [live.resetStatus(svg, "a"), live.resetStatus(svg, "b")];
+    const after = shown();
+    return { nothing, set, reset, after, again: live.resetStatus(svg, "a") };
+  }, doc);
+  assert.deepEqual(out, {
+    nothing: false,
+    set: [1, true],
+    reset: [true, true],
+    after: [0, false],
+    again: false,
+  });
+});
+
 test("setStatus without liveStatus changes nothing", inBrowser, async (t) => {
   const page = await open(t);
   const doc = await scene(source());
