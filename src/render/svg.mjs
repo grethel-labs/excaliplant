@@ -403,9 +403,10 @@ function markAttributes(el, mark) {
     const isToggle = mark.kind === "toggle";
     if (mark.state) out += ` data-excaliplant-${isToggle ? "toggle" : "status"}="${mark.state}"`;
     const alt = mark.alt && escapeXml(xmlText(mark.alt));
-    // The control of a group does nothing before `enableGroups()` gives it a role.
+    // The control of a group is an image of its state before `enableGroups()` makes it a button.
     if (alt && isToggle) out += ` data-excaliplant-toggle-name="${alt}"`;
-    else out += alt ? ` role="img" aria-label="${alt}"` : ' aria-hidden="true"';
+    const text = alt && isToggle ? toggleText(el, mark.state) : alt;
+    out += text ? ` role="img" aria-label="${text}"` : ' aria-hidden="true"';
   }
   const slot = el.customData?.excaliplantStatusSlot;
   if (
@@ -417,6 +418,13 @@ function markAttributes(el, mark) {
     out += ` data-excaliplant-status-slot="${num(slot.x)} ${num(slot.y)}" data-excaliplant-status-colors="${slot.colors}"`;
   }
   return out;
+}
+
+/** What the control of a group shows, in words. @param {any} el @param {string | null} state */
+function toggleText(el, state) {
+  if (state !== "collapsed") return "Expanded";
+  const hidden = el.customData.excaliplantElement?.hidden;
+  return Number.isSafeInteger(hidden) && hidden > 0 ? `Collapsed, ${hidden} hidden` : "Collapsed";
 }
 
 /** Text that XML can carry. @param {string} value */

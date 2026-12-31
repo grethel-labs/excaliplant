@@ -473,10 +473,11 @@ export function bindHooks(svg) {
     /** @type {Element} */ element,
     /** @type {string} */ name,
     /** @type {string} */ value,
+    /** What the feature found there. @type {string | null} */ original = null,
   ) => {
     const held = attributes.get(element)?.get(name);
     if (!held) return false;
-    if (held.original === value) held.original = null;
+    if (held.original === value) held.original = original;
     return true;
   };
   return cleanup;

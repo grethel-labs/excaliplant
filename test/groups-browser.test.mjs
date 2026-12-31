@@ -280,8 +280,9 @@ test(
   async (t) => {
     const { page, sent, at } = await open(t, {
       setup: `
-      window.names = () => [...svg.querySelectorAll("*")].flatMap((el) => el.getAttributeNames())
-        .filter((name) => /^(role|tabindex|aria-|cursor)/.test(name)).sort().join();
+      window.names = () => [...svg.querySelectorAll("*")].flatMap((el) => el.getAttributeNames()
+        .filter((name) => /^(role|tabindex|aria-|cursor)/.test(name))
+        .map((name) => name + "=" + el.getAttribute(name))).sort().join();
       window.plain = window.names();
       kit.enableGroups(svg, { label: () => { throw new Error("mine"); } });
       window.stop = kit.enableGroups(svg, { label: ({ id, title, collapsed, hidden }) => [id, title, collapsed, hidden].join("/") });`,
@@ -368,4 +369,126 @@ test("a static page without a mounted diagram gets the event", inBrowser, async 
     });
   }, svg);
   assert.deepEqual(detail, { id: "P", collapsed: false });
+});
+
+/** Where the page is outside of the SVG, and a place in it far from every control. */
+const places = (page) =>
+  page.evaluate(() => {
+    const button = document.querySelector("#first").getBoundingClientRect();
+    const svg = window.svg.getBoundingClientRect();
+    return {
+      outside: { x: button.left + 5, y: button.top + 5 },
+      inside: { x: svg.right - 4, y: svg.bottom - 4 },
+    };
+  });
+
+test("a press on a control takes only its own click", inBrowser, async (t) => {
+  const { page, sent, at, errors } = await open(t, { hasTouch: true });
+  await page.evaluate(() => (document.body.style.height = "3000px"));
+  const press = async (key) => {
+    await page.focus("#first");
+    await page.keyboard.press(key);
+  };
+  const scriptClick = () =>
+    page.evaluate(() => {
+      window.svg.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+  // A finger that starts on the control scrolls the page, so there is no click.
+  const cdp = await page.context().newCDPSession(page);
+  const p = await at("dc");
+  const touch = (type, points) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  await page.evaluate(() => {
+    window.cancelled = 0;
+    addEventListener("pointercancel", () => window.cancelled++, true);
+  });
+  await touch("touchStart", [{ x: p.x, y: p.y }]);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: p.x, y: p.y - 5 * i }]);
+  await touch("touchEnd", []);
+  assert.equal(await page.evaluate(() => window.cancelled), 1);
+  // Not even if the host keeps the next press to itself.
+  await page.evaluate(() => {
+    scrollTo(0, 0);
+    addEventListener("pointerdown", (e) => e.stopPropagation(), { capture: true, once: true });
+  });
+  const { outside, inside } = await places(page);
+  await page.mouse.click(inside.x, inside.y);
+  assert.deepEqual(await sent(), [["click"]], "the click after a cancelled press");
+  await scriptClick();
+  assert.deepEqual(await sent(), [["click"]], "a click of a script in the SVG");
+  await press("Enter");
+  assert.deepEqual(await sent(), [["click"]], "a key on a button of the page");
+
+  // The release outside of the SVG gives a click of the page.
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(outside.x, outside.y, { steps: 3 });
+  await page.mouse.up();
+  assert.deepEqual(await sent(), [["click"]], "released outside");
+  // Inside it belongs to the press, and the next click does not.
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await page.mouse.move(inside.x, inside.y, { steps: 3 });
+  await page.mouse.up();
+  assert.deepEqual(await sent(), [], "released inside");
+  await page.mouse.click(inside.x, inside.y);
+  assert.deepEqual(await sent(), [["click"]], "the next click in the SVG");
+  // The click of a script during a press is not its click.
+  await page.mouse.move(p.x, p.y);
+  await page.mouse.down();
+  await scriptClick();
+  assert.deepEqual(await sent(), [["click"]], "a click of a script during a press");
+  await page.mouse.up();
+  assert.deepEqual(errors, []);
+});
+
+test("a control does not react beside it where something else is drawn", inBrowser, async (t) => {
+  const { page, sent } = await open(t, { hasTouch: true });
+  // Drawn small, the finger's area reaches into the node below the title.
+  const p = await page.evaluate(() => {
+    const { svg } = window;
+    svg.setAttribute("width", String(Number(svg.getAttribute("width")) * 0.4));
+    svg.setAttribute("height", String(Number(svg.getAttribute("height")) * 0.4));
+    const { x, y } = window.middle("rack");
+    for (let dy = 19; dy > 0; dy--)
+      for (let dx = -19; dx < 20; dx++) {
+        const el = document.elementFromPoint(x + dx, y + dy)?.closest("[data-excaliplant-key]");
+        if (el?.getAttribute("data-excaliplant-key") === "web") return { x: x + dx, y: y + dy };
+      }
+    return null;
+  });
+  assert.ok(p, "the node is within reach of the control");
+  await page.touchscreen.tap(p.x, p.y);
+  assert.deepEqual(await sent(), [["hook", "web"], ["click"]]);
+});
+
+test("without enableGroups() a control is an image that says its state", inBrowser, async (t) => {
+  const { page } = await open(t, { setup: "void 0" });
+  const read = () =>
+    page.evaluate(async () => {
+      await window.done;
+      const control = window.control("dc");
+      const parts = [...window.svg.querySelectorAll('[data-excaliplant-mark="toggle"]')];
+      return [
+        control.getAttribute("role"),
+        control.getAttribute("aria-label"),
+        parts.filter((el) => el.getAttribute("role") === "button" || el.hasAttribute("tabindex"))
+          .length,
+      ];
+    });
+  assert.deepEqual(await read(), ["img", "Expanded", 0]);
+  // The update changes the words, also while the control is a button.
+  await page.evaluate(async () => {
+    const stop = window.kit.enableGroups(window.svg);
+    await window.diagram.update(await window.draw(["dc"]));
+    window.button = window.state("dc");
+    stop();
+  });
+  assert.deepEqual(await page.evaluate(() => window.button.slice(0, 4)), [
+    "button",
+    "0",
+    "false",
+    "Server room (3)",
+  ]);
+  assert.deepEqual(await read(), ["img", "Collapsed, 3 hidden", 0]);
 });

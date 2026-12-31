@@ -31,6 +31,8 @@ const NAME = "data-excaliplant-toggle-name";
 /** Smallest size in CSS pixels in which a control reacts, by pointer. @type {Record<string, number>} */
 const TARGET = { mouse: 24, pen: 24, touch: 40 };
 const MAX_LABEL = 200;
+/** How long a finger or pen may take to send its click after the release, in milliseconds. */
+const LATE_CLICK_MS = 700;
 /**
  * Properties of the SVG, shared with other files without imports: the cleanup of
  * the running binding, which `destroy()` of a mounted diagram calls too, and how
@@ -85,23 +87,29 @@ export function enableGroups(svg, options) {
 
   /** The first primitive of each control, by group. @type {Map<string, SVGElement>} */
   let controls = new Map();
-  /** Attributes added for focus and screen readers. @type {Map<Element, Map<string, string>>} */
+  /**
+   * Attributes set for focus and screen readers, with what was there before.
+   * @type {Map<Element, Map<string, { value: string, original: string | null }>>}
+   */
   const added = new Map();
-  /** The control on which the last pointer went down. @type {string | null} */
-  let pressed = null;
-  /** Only some browsers name the kind of pointer in a click. */
-  let pointerType = "mouse";
+  /**
+   * The press on a control whose click has not come yet. Only some browsers name
+   * the pointer and its kind in a click.
+   * @type {{ control: string, id: number, type: string, timer: number | null } | null}
+   */
+  let press = null;
   /** The control on which Space went down. @type {string | null} */
   let space = null;
   let reported = false;
   let stopped = false;
 
-  /** @param {Element} el @param {string} name @param {string} value */
-  function add(el, name, value) {
-    if (el.hasAttribute(name)) return;
+  /** @param {Element} el @param {string} name @param {string} value @param {boolean} [replace] */
+  function add(el, name, value, replace = false) {
+    const original = el.getAttribute(name);
+    if (original !== null && !replace) return;
     el.setAttribute(name, value);
     if (!added.has(el)) added.set(el, new Map());
-    added.get(el)?.set(name, value);
+    added.get(el)?.set(name, { value, original });
   }
 
   /** @param {Element} el @returns {GroupControl} */
@@ -141,19 +149,23 @@ export function enableGroups(svg, options) {
       if (controls.has(id) || !el.hasAttribute(NAME)) continue;
       controls.set(id, /** @type {SVGElement} */ (el));
       const group = read(el);
-      add(el, "role", "button");
+      // Without this binding the control is an image that says its state.
+      const isImage = el.getAttribute("role") === "img";
+      add(el, "role", "button", isImage);
       add(el, "tabindex", "0");
       add(el, "aria-expanded", String(!group.collapsed));
-      add(el, "aria-label", nameOf(group));
+      add(el, "aria-label", nameOf(group), isImage);
     }
   }
 
   function removeAdded() {
     for (const [el, attributes] of added) {
-      for (const [name, value] of attributes) {
+      for (const [name, { value, original }] of attributes) {
         // Hooks bound later keep it. Somebody else's value stays.
-        if (!shared[HAND_OVER]?.(el, name, value) && el.getAttribute(name) === value)
-          el.removeAttribute(name);
+        if (shared[HAND_OVER]?.(el, name, value, original) || el.getAttribute(name) !== value)
+          continue;
+        if (original === null) el.removeAttribute(name);
+        else el.setAttribute(name, original);
       }
     }
     added.clear();
@@ -207,28 +219,43 @@ export function enableGroups(svg, options) {
     event.stopPropagation();
   }
 
+  function endPress() {
+    if (press?.timer) view.clearTimeout(press.timer);
+    press = null;
+  }
+
   /** @param {PointerEvent} event */
   function pointerdown(event) {
-    pressed = null;
     if (!event.isPrimary || event.button !== 0) return;
-    pointerType = event.pointerType;
-    pressed = controlAt(event, pointerType);
+    endPress();
+    const control = controlAt(event, event.pointerType);
+    if (control === null) return;
+    press = { control, id: event.pointerId, type: event.pointerType, timer: null };
     // Whatever starts with a press leaves one alone that is taken already.
-    if (pressed !== null) event.preventDefault();
+    event.preventDefault();
+  }
+
+  /** The pointer is gone without a click, or sends it about now. @param {PointerEvent} event */
+  function pointerend(event) {
+    if (!press || event.pointerId !== press.id) return;
+    if (event.type === "pointercancel") endPress();
+    // The button of a chord is released without a pointerup.
+    else if (event.type === "pointerup" || !(event.buttons & 1))
+      press.timer ??= view.setTimeout(endPress, press.type === "mouse" ? 0 : LATE_CLICK_MS);
   }
 
   /** @param {MouseEvent} event */
   function click(event) {
-    const last = pressed;
-    pressed = null;
-    if (event.button !== 0) return;
-    // A press and a release on different elements never give a click on a control
-    // itself, and screen readers and scripts send one without a press.
+    if (event.button !== 0 || !event.composedPath().includes(svg)) return;
+    // Keys, scripts and screen readers send a click without a press.
+    const last = event.isTrusted && event.detail > 0 ? press : null;
+    if (last) endPress();
+    // A press and a release on different elements never give a click on a control itself.
     const id =
       controlOf(event.composedPath()[0]) ??
-      (last !== null && controlAt(event, pointerType) === last ? last : null);
-    if (last !== null || id !== null) swallow(event);
-    if (id === null || (last !== null && last !== id)) return;
+      (last && controlAt(event, last.type) === last.control ? last.control : null);
+    if (last || id !== null) swallow(event);
+    if (id === null || (last && last.control !== id)) return;
     // Like a button of the page. The default action of the press was prevented.
     controls.get(id)?.focus(/** @type {any} */ ({ preventScroll: true, focusVisible: false }));
     toggle(id);
@@ -268,6 +295,10 @@ export function enableGroups(svg, options) {
   /** @type {[EventTarget, string, any, boolean?][]} */
   const listeners = [
     [page, "pointerdown", pointerdown, true],
+    // Anywhere, also outside of a shadow root.
+    [view, "pointerup", pointerend, true],
+    [view, "pointercancel", pointerend, true],
+    [view, "pointermove", pointerend, true],
     [page, "click", click, true],
     [page, "keydown", keydown, true],
     [page, "keyup", keyup, true],
@@ -281,6 +312,7 @@ export function enableGroups(svg, options) {
     stopped = true;
     for (const [target, type, listener, capture] of listeners)
       target.removeEventListener(type, listener, capture);
+    endPress();
     removeAdded();
     if (shared[RUNNING] === cleanup) delete shared[RUNNING];
   }
