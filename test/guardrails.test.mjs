@@ -25,10 +25,21 @@ const renderPackages = new Map([
   ["src/diagrams/graph/elk_runner.mjs", new Set(["elkjs/lib/elk.bundled.js"])],
   ["src/render/font.mjs", new Set(["node:fs", "node:url"])],
   ["src/render/png.mjs", new Set(["@resvg/resvg-js"])],
-  ["src/render/svg.mjs", new Set(["roughjs"])],
+  ["src/render/svg.mjs", new Set(["roughjs", "#font"])],
+  ["src/api.mjs", new Set(["#png"])],
+]);
+// Package `imports` entries that pick the Node or the browser variant of a file.
+// Each needs a `browser` and a `default` target, both explicit .mjs files.
+const variantImports = new Map([
+  ["#font", ["src/render/font_browser.mjs", "src/render/font.mjs"]],
+  ["#png", ["src/render/png_browser.mjs", "src/render/png.mjs"]],
 ]);
 const hostModules = /^(?:bin\/|src\/(?:markdown|mcp|skills)\/)/;
-const rendererSupport = new Set(["src/core/limits.mjs", "src/layout/font_metrics.mjs"]);
+const rendererSupport = new Set([
+  "src/core/errors.mjs",
+  "src/core/limits.mjs",
+  "src/layout/font_metrics.mjs",
+]);
 const hostInternalImports = new Map([
   ["src/mcp/executor.mjs", ["src/diagrams/graph/elk_runner.mjs", "isElkLoaded"]],
   ["src/mcp/worker.mjs", ["src/diagrams/graph/elk_runner.mjs", "isElkLoaded"]],
@@ -229,6 +240,39 @@ test("runtime sources respect the module, rendering and host boundaries", () => 
     if (hooks.length) checkDiagramHooks(ast, file, hooks, reportAt);
   }
   assert.deepEqual(problems, []);
+});
+
+test("browser variants are selected by package imports and stay free of Node built-ins", () => {
+  const manifest = JSON.parse(read("package.json"));
+  assert.deepEqual(Object.keys(manifest.imports).toSorted(), [...variantImports.keys()].toSorted());
+  for (const [name, [browser, node]] of variantImports) {
+    assert.deepEqual(
+      manifest.imports[name],
+      { browser: `./${browser}`, default: `./${node}` },
+      name,
+    );
+    assert.ok(exists(browser) && exists(node), `${name} targets exist`);
+    // The browser file and everything it imports must not name a Node built-in.
+    const seen = new Set();
+    const visit = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      const ast = parse(read(file), { ecmaVersion: "latest", sourceType: "module" });
+      walk(ast, (node) => {
+        if (!/^(?:Import|Export(?:Named|All))/.test(node.type) || !node.source) return;
+        const specifier = node.source.value;
+        assert.ok(specifier.startsWith("."), `${file} imports ${specifier}`);
+        visit(resolve(file, specifier));
+      });
+    };
+    visit(browser);
+  }
+  // The package exposes the same choice for the `./png` subpath.
+  assert.deepEqual(manifest.exports["./png"], {
+    types: "./types/render/png.d.mts",
+    browser: "./src/render/png_browser.mjs",
+    default: "./src/render/png.mjs",
+  });
 });
 
 test("the committed npm manifest and lockfile use the development version", () => {

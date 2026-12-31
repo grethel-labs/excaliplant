@@ -64,7 +64,7 @@ export class RenderResult {
    * @returns {Promise<Buffer>}
    */
   async toPng(options = {}) {
-    const { svgToPng } = await import("./render/png.mjs");
+    const { svgToPng } = await import("#png");
     const { background, ...pngOptions } = options;
     return svgToPng(await this.toSvg({ ...options, background, interactive: false }), pngOptions);
   }

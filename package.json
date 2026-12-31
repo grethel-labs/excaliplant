@@ -9,13 +9,30 @@
     "excaliplant": "bin/excaliplant.mjs",
     "excaliplant-mcp": "bin/excaliplant-mcp.mjs"
   },
+  "imports": {
+    "#font": {
+      "browser": "./src/render/font_browser.mjs",
+      "default": "./src/render/font.mjs"
+    },
+    "#png": {
+      "browser": "./src/render/png_browser.mjs",
+      "default": "./src/render/png.mjs"
+    }
+  },
   "exports": {
     ".": {
       "types": "./types/index.d.mts",
       "default": "./src/index.mjs"
     },
-    "./svg": "./src/render/svg.mjs",
-    "./png": "./src/render/png.mjs",
+    "./svg": {
+      "types": "./types/render/svg.d.mts",
+      "default": "./src/render/svg.mjs"
+    },
+    "./png": {
+      "types": "./types/render/png.d.mts",
+      "browser": "./src/render/png_browser.mjs",
+      "default": "./src/render/png.mjs"
+    },
     "./hooks": {
       "types": "./types/browser/hooks.d.mts",
       "default": "./src/browser/hooks.mjs"
@@ -49,8 +66,8 @@
     "site:smoke": "node scripts/site-smoke.mjs _site",
     "themes": "node scripts/themes.mjs",
     "themes:check": "node scripts/themes.mjs --check",
-    "docs": "npm run themes && node scripts/docs.mjs && node scripts/gen-plugin-icons.mjs && node scripts/skills.mjs && node scripts/gen-mcp-examples.mjs",
-    "docs:check": "npm run themes:check && node scripts/gen-font-metrics.mjs --check && node scripts/docs.mjs --check && node scripts/skills.mjs --check && node scripts/gen-mcp-examples.mjs --check",
+    "docs": "npm run themes && node scripts/gen-font-data.mjs && node scripts/docs.mjs && node scripts/gen-plugin-icons.mjs && node scripts/skills.mjs && node scripts/gen-mcp-examples.mjs",
+    "docs:check": "npm run themes:check && node scripts/gen-font-metrics.mjs --check && node scripts/gen-font-data.mjs --check && node scripts/docs.mjs --check && node scripts/skills.mjs --check && node scripts/gen-mcp-examples.mjs --check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run typecheck && npm test && npm run docs:check",
