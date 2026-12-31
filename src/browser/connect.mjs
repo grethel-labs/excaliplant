@@ -81,6 +81,9 @@ function isTabStop(el) {
   return el.localName === "a" && (el.hasAttribute("href") || el.hasAttributeNS(XLINK_NS, "href"));
 }
 
+/** The control of a group has its own tab stop, see `enableGroups()`. @param {Element} el */
+const isToggle = (el) => el.getAttribute("data-excaliplant-mark") === "toggle";
+
 /**
  * Swallow the click that the release of a pointer on a node sends, before
  * anything else sees it: no hook, no link, no other binding. It does not
@@ -378,6 +381,7 @@ export function enableConnect(svg, options) {
   function makeFocusable() {
     for (const [id, { parts, marks }] of vertices) {
       const stop = [...parts, ...marks].some((part) => {
+        if (isToggle(part)) return false;
         const parent = part.parentElement;
         return (
           (parent?.localName === "a" && isTabStop(parent)) ||
@@ -803,7 +807,7 @@ export function enableConnect(svg, options) {
   function focusin(event) {
     const target = /** @type {Element} */ (event.composedPath()[0]);
     const id = vertexOf(target);
-    if (id === null || !target.matches(":focus-visible")) return focusout();
+    if (id === null || isToggle(target) || !target.matches(":focus-visible")) return focusout();
     focused = id;
     // Focus that comes back after an update is no action of the keyboard.
     if (id !== lastFocus) {
@@ -829,7 +833,7 @@ export function enableConnect(svg, options) {
     makeFocusable();
     const root = /** @type {Document | ShadowRoot} */ (svg.getRootNode());
     const active = /** @type {Element | null} */ (root.activeElement);
-    focused = active?.matches(":focus-visible") ? vertexOf(active) : null;
+    focused = active?.matches(":focus-visible") && !isToggle(active) ? vertexOf(active) : null;
     if (gesture && gesture.source !== null && !vertices.has(gesture.source)) drop();
     if (gesture && gesture.picked !== null && !vertices.has(gesture.picked)) gesture.picked = null;
     if (picked !== null && !vertices.has(picked)) {
@@ -904,7 +908,7 @@ export function enableConnect(svg, options) {
     held.focus(/** @type {FocusOptions} */ ({ preventScroll: true, focusVisible: heldVisibly }));
   }
   const active = /** @type {any} */ (root).activeElement;
-  if (focused === null && active?.matches(":focus-visible")) {
+  if (focused === null && active?.matches(":focus-visible") && !isToggle(active)) {
     focused = vertexOf(active);
     lastFocus = focused;
     draw();
