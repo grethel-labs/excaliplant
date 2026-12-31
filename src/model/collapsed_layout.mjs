@@ -310,10 +310,11 @@ class Folding {
     /** @type {[string, HiddenEdge][]} */
     const list = [];
     for (const key of Object.keys(edges)) {
+      const isOfSource = this.knownEdges.has(key);
+      if (!isOfSource && !key.endsWith(MERGED)) continue;
       const edge = readEdge(own(edges, key), where);
       if (!this.known.has(edge.from) || !this.known.has(edge.to)) continue;
-      if (this.knownEdges.has(key) || mergedIds(edge.from, edge.to).includes(key))
-        list.push([key, edge]);
+      if (isOfSource || mergedIds(edge.from, edge.to).includes(key)) list.push([key, edge]);
     }
     return {
       at: { x: coordinate(at, "x", where), y: coordinate(at, "y", where) },
@@ -367,9 +368,15 @@ function placeOf({ shape, width }, { x, y, width: space, title }) {
   return { x: isLeft ? x : x + (title === 2 ? free : Math.round(free / 2)), y };
 }
 
+/** End of the ID of a merged line. */
+const MERGED = "#merged";
+
 /** IDs that a merged line between two nodes can have. @param {string} a @param {string} b */
 const mergedIds = (a, b) =>
-  ["->", "--", "<->"].flatMap((arrow) => [`${a}${arrow}${b}#merged`, `${b}${arrow}${a}#merged`]);
+  ["->", "--", "<->"].flatMap((arrow) => [
+    `${a}${arrow}${b}${MERGED}`,
+    `${b}${arrow}${a}${MERGED}`,
+  ]);
 
 /** @param {SizedBox} box @returns {Box} */
 const boxOf = ({ x, y, width, height }) => ({ x, y, w: width, h: height });

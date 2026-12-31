@@ -95,7 +95,7 @@ function readIds(value, { diagnostics, limits }) {
     ? "it is not an array of IDs"
     : value.length > limits.maxNodes
       ? `it has more than ${limits.maxNodes} IDs`
-      : value.some((id) => typeof id !== "string")
+      : value.findIndex((id) => typeof id !== "string") >= 0
         ? "every ID must be a string"
         : null;
   if (problem === null) return new Set(/** @type {string[]} */ (value));
