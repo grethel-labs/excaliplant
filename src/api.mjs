@@ -42,6 +42,11 @@ export class RenderResult {
     this.pages = output.pages;
     /** Parsed (and laid out) diagram model. */
     this.model = output.model;
+    /**
+     * Geometry of a graph diagram as plain JSON, for the option `previousLayout`
+     * of the next render. `null` for other kinds of diagrams.
+     */
+    this.layout = output.layout;
   }
 
   /** @returns {import("./render/excalidraw.mjs").ExcalidrawDocument} */
@@ -115,7 +120,7 @@ export async function render(source, options = {}) {
 
 /**
  * Options of {@link renderGraph}: the rendering options that apply to data.
- * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "layoutCache" | "liveStatus">} GraphOptions
+ * @typedef {Pick<RenderOptions, "theme" | "themeColors" | "sketch" | "roughness" | "edgeRoughness" | "seed" | "strict" | "limits" | "aspectRatio" | "previousLayout" | "layoutCache" | "liveStatus">} GraphOptions
  */
 
 /**

@@ -10,6 +10,7 @@
 import { GraphDataError, LimitError } from "../../core/errors.mjs";
 import { NATIVE_HEADS } from "../../draw/canvas.mjs";
 import { GraphModel } from "../../model/graph.mjs";
+import { snapshotLayout } from "../../model/layout_snapshot.mjs";
 import { parseStrictColor } from "../../syntax/color.mjs";
 import {
   MAX_BADGES,
@@ -219,6 +220,7 @@ export const graphDataModule = Object.freeze({
   kind: "graph",
   layout: (model, ctx) => layoutGraph(model, ctx.theme, undefined, ctx),
   draw: (model, canvas) => drawGraph(model, canvas),
+  snapshot: snapshotLayout,
 });
 
 /**

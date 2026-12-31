@@ -18,6 +18,7 @@
  * @property {string} start Block start keyword (`uml`, `json`, …).
  * @property {number} [aspectRatio] Target width divided by height, when requested for layout.
  * @property {boolean} [layoutCache] `false` disables the graph layout cache for this render.
+ * @property {unknown} [previousLayout] Snapshot whose positions the layout should keep. Untrusted.
  */
 
 /**
@@ -34,6 +35,10 @@
  * @property {(lines: SourceLine[], ctx: ModuleContext) => { meta: import("../syntax/commons.mjs").DiagramMeta }} parse
  * @property {(model: any, ctx: ModuleContext) => any} layout May return a promise.
  * @property {(laid: any, canvas: Canvas, ctx: ModuleContext) => void} draw
+ * @property {(laid: any, origin: { x: number, y: number }) => import("../model/layout_snapshot.mjs").LayoutSnapshot} [snapshot]
+ *   For modules that understand `previousLayout`: the geometry for the next render.
+ *   `origin` is the scene position of the layout's 0,0. A layout that keeps an
+ *   earlier one returns that position as `origin` of its result.
  */
 
 /**

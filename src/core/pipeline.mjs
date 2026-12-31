@@ -43,6 +43,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {string} [kind] Force a diagram module instead of auto-detection.
  * @property {number} [aspectRatio] Positive finite width-to-height target for diagrams that can reflow.
  * @property {boolean} [liveStatus] Keep a place for a status symbol at every node and group, so that `setStatus()` in the browser can show a status on one that had none. Needs an interactive SVG.
+ * @property {import("../model/layout_snapshot.mjs").LayoutSnapshot | null} [previousLayout] `layout` of an earlier result of this diagram. Its nodes stay where they are and new ones are fitted in. For graph diagrams.
  * @property {boolean} [layoutCache] Set to `false` to bypass the graph layout cache (default: on). The cache never changes the output; it only skips repeated ELK runs for identical graphs.
  */
 
@@ -53,11 +54,12 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {import("../render/excalidraw.mjs").ExcalidrawDocument} document
  * @property {import("./diagnostics.mjs").Diagnostic[]} diagnostics
  * @property {number} pages
+ * @property {import("../model/layout_snapshot.mjs").LayoutSnapshot | null} layout
  */
 
 /**
  * The stages that follow parsing.
- * @typedef {Pick<import("./registry.mjs").DiagramModule, "kind" | "layout" | "draw">} StructuredModule
+ * @typedef {Pick<import("./registry.mjs").DiagramModule, "kind" | "layout" | "draw" | "snapshot">} StructuredModule
  */
 
 /**
@@ -227,7 +229,10 @@ export async function renderBlock(block, registry, options = {}, index = 0) {
 export async function renderParsed(parsed, options = {}, index = 0) {
   const { aspectRatio } = options;
   const { module, model, ctx, hooks, tooltips, statuses, badges, pages } = parsed;
-  const layoutContext = aspectRatio === undefined ? ctx : { ...ctx, aspectRatio };
+  const previousLayout = options.previousLayout ?? undefined;
+  if (previousLayout && !module.snapshot)
+    ctx.diagnostics.warn(`previousLayout has no effect on ${module.kind} diagrams`);
+  const layoutContext = { ...ctx, aspectRatio, previousLayout };
   const laid = await module.layout(model, layoutContext);
   // Without the kind: one more line can change what an automatic detection picks.
   const seed = stableHash32(`${options.seed ?? "excaliplant"}|${index}|${options.page ?? 0}`);
@@ -257,7 +262,9 @@ export async function renderParsed(parsed, options = {}, index = 0) {
     );
   }
   const b = canvas.bounds();
-  canvas.translate(-b.x, -b.y);
+  // A kept layout also keeps its place in the scene, even if something new lies before 0,0.
+  const origin = (module.snapshot && laid.origin) || { x: 0 - b.x, y: 0 - b.y };
+  canvas.translate(origin.x, origin.y);
   const document = validateDocument(
     createDocument(canvas.elements, {
       background: ctx.theme.background,
@@ -267,5 +274,7 @@ export async function renderParsed(parsed, options = {}, index = 0) {
       }),
     }),
   );
-  return { kind: module.kind, model, document, diagnostics: ctx.diagnostics.toJSON(), pages };
+  const layout = module.snapshot?.(laid, origin) ?? null;
+  const diagnostics = ctx.diagnostics.toJSON();
+  return { kind: module.kind, model, document, diagnostics, pages, layout };
 }

@@ -11,6 +11,7 @@ import { GraphModel } from "../../model/graph.mjs";
 import { parseColor } from "../../syntax/color.mjs";
 import { unescapeLabel } from "../../syntax/text.mjs";
 import { layoutGraph } from "../graph/layout.mjs";
+import { snapshotLayout } from "../../model/layout_snapshot.mjs";
 import { drawGraph } from "../graph/draw.mjs";
 import { LimitError, ParseError } from "../../core/errors.mjs";
 
@@ -288,4 +289,5 @@ export default defineDiagram({
   parse: parseDot,
   layout: (model, ctx) => layoutGraph(model, ctx.theme, {}, ctx),
   draw: (model, canvas) => drawGraph(model, canvas),
+  snapshot: snapshotLayout,
 });

@@ -7,12 +7,14 @@ const GAP = 50;
 
 /** @param {GraphModel} model */
 function collectComponents(model) {
-  const roots = [...model.nodes.values()].filter((n) => !n.parent && !n.removed);
+  // Part of a model has nodes whose parent lies outside.
+  const hasParent = (/** @type {GraphNode} */ n) => !!n.parent && model.nodes.has(n.parent.id);
+  const roots = [...model.nodes.values()].filter((n) => !hasParent(n) && !n.removed);
   /** @type {Map<GraphNode, GraphNode>} */
   const top = new Map();
   for (const n of model.nodes.values()) {
     let r = n;
-    while (r.parent) r = r.parent;
+    while (hasParent(r)) r = /** @type {GraphNode} */ (r.parent);
     top.set(n, r);
   }
   /** @type {Map<GraphNode, GraphNode>} */

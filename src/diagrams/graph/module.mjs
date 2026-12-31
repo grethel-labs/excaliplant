@@ -7,6 +7,7 @@ import { defineDiagram } from "../../core/registry.mjs";
 import { createGraphParser } from "./parse.mjs";
 import { layoutGraph } from "./layout.mjs";
 import { drawGraph } from "./draw.mjs";
+import { snapshotLayout } from "../../model/layout_snapshot.mjs";
 
 /**
  * @typedef {object} GraphModuleSpec
@@ -40,5 +41,6 @@ export function graphModule(spec) {
     parse,
     layout: (model, ctx) => layoutGraph(model, ctx.theme, spec.layout, ctx),
     draw: (model, canvas) => drawGraph(model, canvas),
+    snapshot: snapshotLayout,
   });
 }
