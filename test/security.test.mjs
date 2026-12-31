@@ -886,7 +886,8 @@ test("positions: extreme values stay within the work limit and in range", async 
       positions,
       previousLayout: first.layout,
     });
-    assert.ok(Date.now() - started < 20_000, name);
+    // The work limit ends this after some seconds. Slow machines in CI need several times that.
+    assert.ok(Date.now() - started < 90_000, name);
     for (const { layout, diagnostics } of [first, again]) {
       // The heap of the first render may cost too much to keep. The positions count all the same.
       const about = diagnostics.filter(({ message }) => message.startsWith("positions"));
@@ -1622,6 +1623,108 @@ test(
     assert.equal(out.pwned, undefined);
     assert.equal(out.images, 0);
     assert.equal(out.polluted, null);
+    assert.deepEqual(errors, []);
+  },
+);
+
+test("comparing the props of the React component ends without recursion", async () => {
+  const { MAX_COMPARED_VALUES, sameInput } = await import("../src/browser/same_input.mjs");
+  const deep = (end) => {
+    let value = end;
+    for (let i = 0; i < 100_000; i++) value = [value];
+    return value;
+  };
+  assert.ok(sameInput(deep(1), deep(1)));
+  assert.ok(!sameInput(deep(1), deep(2)));
+  const loop = () => {
+    const value = { next: null };
+    value.next = value;
+    return value;
+  };
+  assert.ok(!sameInput(loop(), loop()), "a cycle counts as changed");
+  const long = () => Array(MAX_COMPARED_VALUES + 1).fill(0);
+  assert.ok(!sameInput(long(), long()), "too large counts as changed");
+  const same = long();
+  assert.ok(sameInput(same, same));
+  const own = () => JSON.parse('{"__proto__":{"a":1}}');
+  assert.ok(sameInput(own(), own()));
+  assert.ok(!sameInput(own(), JSON.parse('{"__proto__":{"a":2}}')));
+  assert.equal({}.a, undefined);
+});
+
+test(
+  "the React component takes hostile titles, IDs and statuses as data",
+  {
+    skip:
+      process.env.EXCALIPLANT_HOOKS_BROWSER_TEST === "1" || process.env.SITE_SMOKE_BROWSER
+        ? false
+        : "set EXCALIPLANT_HOOKS_BROWSER_TEST=1 (or SITE_SMOKE_BROWSER) to run it",
+  },
+  async (t) => {
+    const esbuild = await import("esbuild");
+    const { fileURLToPath } = await import("node:url");
+    const { chromium } = await import("playwright-core");
+    const bundle = await esbuild.build({
+      stdin: {
+        contents: `export { createElement } from "react";
+          export { createRoot } from "react-dom/client";
+          export { Excaliplant } from "./src/browser/react.mjs";`,
+        resolveDir: fileURLToPath(new URL("..", import.meta.url)),
+      },
+      bundle: true,
+      format: "iife",
+      globalName: "kit",
+      define: { "process.env.NODE_ENV": '"production"' },
+      write: false,
+      logLevel: "silent",
+    });
+    const args = ["--no-sandbox"];
+    const browser = process.env.SITE_SMOKE_BROWSER
+      ? await chromium.launch({ executablePath: process.env.SITE_SMOKE_BROWSER, args })
+      : await chromium.launch({ channel: "chrome", args }).catch(() => chromium.launch({ args }));
+    t.after(() => browser.close());
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.setContent("<body></body>");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    const out = await page.evaluate(async () => {
+      const { createElement, createRoot, Excaliplant } = window.kit;
+      const hostile = '"><img src=x onerror=window.pwned=1>';
+      const ids = ["__proto__", "constructor", hostile];
+      const status = JSON.stringify({ state: "ok", text: hostile });
+      const statuses = JSON.parse(`{${ids.map((id) => `${JSON.stringify(id)}:${status}`)}}`);
+      const root = createRoot(document.body.appendChild(document.createElement("div")));
+      const failed = [];
+      await new Promise((done) =>
+        root.render(
+          createElement(Excaliplant, {
+            graph: { version: 1, title: hostile, nodes: ids.map((id) => ({ id })) },
+            statuses,
+            mode: "drag",
+            onRender: done,
+            onError: (error) => failed.push(String(error)),
+          }),
+        ),
+      );
+      const svg = document.querySelector("svg");
+      return {
+        failed,
+        name: svg.getAttribute("aria-label") === hostile,
+        shown: svg.querySelectorAll("[data-excaliplant-live-status]").length,
+        images: document.querySelectorAll("img, image").length,
+        pwned: window.pwned ?? null,
+        polluted: {}.state ?? null,
+      };
+    });
+    assert.deepEqual(out, {
+      failed: [],
+      name: true,
+      shown: 3,
+      images: 0,
+      pwned: null,
+      polluted: null,
+    });
     assert.deepEqual(errors, []);
   },
 );

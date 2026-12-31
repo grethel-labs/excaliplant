@@ -420,6 +420,24 @@ diagram.svg.addEventListener("excaliplant:move", async ({ detail }) => {
 
 See [Move elements](docs/drag.md).
 
+### React
+
+`<Excaliplant>` from `@grethel-labs/excaliplant/react` shows PlantUML or graph data and keeps it up to date with its props, in React 18 and 19. What people do is reported through callbacks, and your state decides what is shown. React is an optional peer dependency.
+
+```jsx
+import { Excaliplant } from "@grethel-labs/excaliplant/react";
+
+<Excaliplant
+  graph={data}
+  positions={positions}
+  mode="drag"
+  statuses={{ router: { state: "error" } }}
+  onMove={({ positions: moved }) => setPositions((all) => ({ ...all, ...moved }))}
+/>;
+```
+
+See [React component](docs/react.md).
+
 ### Element tooltips
 
 Add a `@tooltip` directive before the diagram body and hover over the element

@@ -53,7 +53,9 @@ function enableDrag(svg: SVGSVGElement, options?: DragOptions): () => void;
 
 - The returned function cancels a running move and removes everything that was
   added: listeners, marks and attributes. Call it when the mode ends.
-  `destroy()` of a [mounted diagram](live.md) does it too.
+  `destroy()` of a [mounted diagram](live.md) does it too. An element that has
+  the focus keeps its tab stop, name and role until the focus leaves it, so that
+  a binding that follows keeps the focus.
 - A second call on the same SVG replaces the first one.
 - `grid` puts the upper left corner of what is moved on a grid with this
   distance, counted from the origin of the drawing. Without it nothing snaps.

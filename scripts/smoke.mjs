@@ -43,6 +43,32 @@ const { enableGroups } = await import("@grethel-labs/excaliplant/groups");
 if (typeof enableGroups !== "function") throw new Error("groups entry broken");
 const { enableDrag } = await import("@grethel-labs/excaliplant/drag");
 if (typeof enableDrag !== "function") throw new Error("drag entry broken");
+// React is an optional peer dependency. Without it everything above works, and
+// only the React entry needs it.
+const resolves = (name) => {
+  try {
+    createRequire(import.meta.url).resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
+};
+if (resolves("react") && resolves("react-dom")) {
+  const { createElement } = await import("react");
+  const { renderToString } = await import("react-dom/server");
+  const { Excaliplant } = await import("@grethel-labs/excaliplant/react");
+  const html = renderToString(createElement(Excaliplant, { source: "A -> B", id: "map" }));
+  if (html !== '<div id="map"></div>') throw new Error(`react entry broken: ${html}`);
+  console.log("smoke: with React");
+} else {
+  const missing = await import("@grethel-labs/excaliplant/react").then(
+    () => null,
+    (error) => error,
+  );
+  if (missing?.code !== "ERR_MODULE_NOT_FOUND" || !missing.message.includes("'react'"))
+    throw new Error(`react entry without React: ${missing}`);
+  console.log("smoke: without React");
+}
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 

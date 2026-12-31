@@ -13,6 +13,10 @@ export const THRESHOLD = { mouse: 5, pen: 8, touch: 10 };
 const LATE_CLICK_MS = 700;
 /** A property of the SVG: how to give up an attribute that bound hooks keep. */
 const HAND_OVER = Symbol.for("excaliplant.hand-over");
+/** A property of an element whose tab stop outlives its binding, because it has the focus. */
+const KEPT = Symbol.for("excaliplant.kept-tab-stop");
+/** What a focused element needs to keep the focus, and to say what it is. */
+const FOR_FOCUS = ["tabindex", "role", "aria-label"];
 
 /** @param {SVGSVGElement} svg */
 export function checkSvg(svg) {
@@ -187,7 +191,9 @@ export function createTabStops(svg) {
 
   /** @param {Element} el @param {string} name @param {string} value */
   function add(el, name, value) {
-    if (el.hasAttribute(name)) return;
+    // What a binding before this one left for the focus is this one's now.
+    const kept = /** @type {any} */ (el)[KEPT];
+    if (!kept?.take(name) && el.hasAttribute(name)) return;
     el.setAttribute(name, value);
     if (!added.has(el)) added.set(el, new Map());
     added.get(el)?.set(name, value);
@@ -209,24 +215,71 @@ export function createTabStops(svg) {
       );
     });
     const part = parts[0];
-    if (stop || !part || part.hasAttribute("tabindex")) return;
+    if (!part) return;
+    // A tab stop that was kept for the focus is one to take over.
+    if (!(/** @type {any} */ (part)[KEPT]) && (stop || part.hasAttribute("tabindex"))) return;
     add(part, "tabindex", "0");
     add(part, "role", "button");
     if (!part.hasAttribute("aria-labelledby")) add(part, "aria-label", name());
   }
 
-  /** Take away everything that was added. */
-  function remove() {
+  /** @param {Element} el @param {string} name @param {string} value */
+  function takeAway(el, name, value) {
+    // Hooks bound later keep it. Somebody else's value stays.
+    if (
+      !(/** @type {any} */ (svg)[HAND_OVER]?.(el, name, value)) &&
+      el.getAttribute(name) === value
+    ) {
+      el.removeAttribute(name);
+    }
+  }
+
+  /** @param {Element} el */
+  const hasFocus = (el) =>
+    /** @type {Document | ShadowRoot} */ (el.getRootNode()).activeElement === el;
+
+  /**
+   * Leave these attributes until the focus leaves the element, or another
+   * binding takes them over.
+   * @param {Element} el
+   * @param {Map<string, string>} attributes
+   */
+  function keepWhileFocused(el, attributes) {
+    const element = /** @type {any} */ (el);
+    function end() {
+      el.removeEventListener("blur", leave);
+      delete element[KEPT];
+    }
+    function leave() {
+      // A window that loses focus blurs the element too, which stays focused.
+      if (hasFocus(el)) return;
+      end();
+      for (const [name, value] of attributes) takeAway(el, name, value);
+    }
+    element[KEPT] = {
+      /** @param {string} name */
+      take(name) {
+        const taken = attributes.delete(name);
+        if (!attributes.size) end();
+        return taken;
+      },
+    };
+    el.addEventListener("blur", leave);
+  }
+
+  /**
+   * Take away everything that was added.
+   * @param {boolean} [keepFocus] Leave the tab stop of the focused element until
+   *   the focus leaves it, so that the focus is not lost.
+   */
+  function remove(keepFocus = false) {
     for (const [el, attributes] of added) {
-      for (const [name, value] of attributes) {
-        // Hooks bound later keep it. Somebody else's value stays.
-        if (
-          !(/** @type {any} */ (svg)[HAND_OVER]?.(el, name, value)) &&
-          el.getAttribute(name) === value
-        ) {
-          el.removeAttribute(name);
-        }
+      if (keepFocus && attributes.has("tabindex") && hasFocus(el)) {
+        const kept = [...attributes].filter(([name]) => FOR_FOCUS.includes(name));
+        keepWhileFocused(el, new Map(kept));
+        for (const [name] of kept) attributes.delete(name);
       }
+      for (const [name, value] of attributes) takeAway(el, name, value);
     }
     added.clear();
   }

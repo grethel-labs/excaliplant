@@ -103,6 +103,10 @@ setStatus(svg, "router", null); // no status, also if the scene had one
 `status` is `{ state, text? }` or `null`. It throws a `TypeError` for an SVG that
 is not inline or an invalid status.
 
+`resetStatus(svg, id)` takes back what `setStatus()` did to a node or group, so
+that it shows the status of the scene again, if it has one. It returns `false` if
+there was nothing to take back.
+
 The symbols are drawn with `pointer-events: none`, so hover and clicks reach the
 node below them. Two consequences: where a symbol lies outside the shape, a click
 on it hits the background, and the tooltip of a symbol set with `setStatus` is not

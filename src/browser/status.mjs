@@ -109,6 +109,27 @@ export function setStatus(svg, id, status) {
 }
 
 /**
+ * Take back what `setStatus()` did to a node or group. It shows the status of
+ * the scene again, if it has one.
+ * @param {SVGSVGElement} svg
+ * @param {string} id ID of the node or group.
+ * @returns {boolean} `false` if `setStatus()` had not set anything on this ID.
+ * @throws {TypeError} For an SVG that is not inline, or an ID that is no string.
+ * @public
+ */
+export function resetStatus(svg, id) {
+  checkSvg(svg);
+  if (typeof id !== "string") throw new TypeError("Expected the ID of a node or group");
+  const state = states.get(svg);
+  const override = state?.overrides.get(id);
+  if (!override) return false;
+  override.node?.remove();
+  for (const el of override.hidden) el.removeAttribute("display");
+  state.overrides.delete(id);
+  return true;
+}
+
+/**
  * @param {SVGSVGElement} svg
  * @returns {State}
  */

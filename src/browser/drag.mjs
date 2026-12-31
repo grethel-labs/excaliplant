@@ -77,6 +77,12 @@ import { createVertices } from "./vertices.mjs";
 
 /** The property of the SVG with the cleanup of the running binding, which `destroy()` of a mounted diagram calls too. */
 const RUNNING = Symbol.for("excaliplant.drag");
+/**
+ * A property of the SVG while a binding runs. It takes a function, and if a
+ * dropped element waits for its update, keeps it to call when none does anymore,
+ * and answers `true`.
+ */
+const WAITING = Symbol.for("excaliplant.drag-waiting");
 /** On a claimed pointer press that can still be a click, so that hooks show it. */
 const MAY_CLICK = Symbol.for("excaliplant.may-click");
 /** The largest coordinate that `render()` accepts. */
@@ -199,6 +205,16 @@ export function enableDrag(svg, options) {
   let dropKey = null;
   let reported = false;
   let stopped = false;
+  /** @type {(() => void) | null} */
+  let afterDrops = null;
+
+  /** Call what waits for the dropped elements, if none waits anymore. */
+  function settle() {
+    if (stopped || pending.size || !afterDrops) return;
+    const run = afterDrops;
+    afterDrops = null;
+    run();
+  }
 
   /** @param {string} text */
   function say(text) {
@@ -362,6 +378,7 @@ export function enableDrag(svg, options) {
     const timer = view.setTimeout(() => {
       pending.delete(id);
       draw();
+      settle();
     }, hold);
     pending.set(id, { to, past, timer });
   }
@@ -457,6 +474,7 @@ export function enableDrag(svg, options) {
     }
     draw();
     say(`${name} cannot be moved there.`);
+    settle();
   }
 
   /** @param {Point} to */
@@ -718,6 +736,7 @@ export function enableDrag(svg, options) {
       follow();
     }
     draw();
+    settle();
   }
 
   /**
@@ -765,12 +784,19 @@ export function enableDrag(svg, options) {
     for (const [target, type, listener, how] of listeners) {
       target.removeEventListener(type, listener, how);
     }
-    tabStops.remove();
+    tabStops.remove(true);
     announcer.remove();
-    if (shared[RUNNING] === cleanup) delete shared[RUNNING];
+    if (shared[RUNNING] !== cleanup) return;
+    delete shared[RUNNING];
+    delete shared[WAITING];
   }
 
   shared[RUNNING] = cleanup;
+  shared[WAITING] = (/** @type {() => void} */ run) => {
+    if (!pending.size) return false;
+    afterDrops = run;
+    return true;
+  };
   scan();
   // canMove is host code: it can end this already.
   if (stopped) return cleanup;

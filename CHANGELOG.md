@@ -8,6 +8,8 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- `<Excaliplant>` from `@grethel-labs/excaliplant/react` shows PlantUML, graph data or a finished result in React 18 and 19 and follows its props, with callbacks for hooks, moves, connections and groups. React is an optional peer dependency. See [React component](docs/react.md).
+- `resetStatus(svg, id)` from `@grethel-labs/excaliplant/status` takes back a status that `setStatus()` set.
 - Collapse groups with the render option `collapsed`: a group becomes one node with the number of elements inside, edges to hidden elements end at it, and parallel ones are merged with their number. `collapsible: true` draws a control at every group, and `enableGroups()` from `@grethel-labs/excaliplant/groups` reports its use by mouse, touch or keyboard as `excaliplant:toggle-group`. With `previousLayout` the content returns to its places. See [Collapse and expand groups](docs/groups.md).
 - Move nodes and groups with `enableDrag()` from `@grethel-labs/excaliplant/drag`, with mouse, touch or arrow keys. Edges, group content, status symbols and highlighted paths follow, and one cancelable `excaliplant:move` event reports the new position. See [Move elements](docs/drag.md).
 - Draw nodes and groups of graph diagrams exactly at chosen places with the `positions` option of `render()` and `renderGraph()`, or `position` in graph data. The other elements make way, and positions in collapsed groups count again when these are expanded. See [Stored positions](docs/drag.md#stored-positions).

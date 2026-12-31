@@ -610,7 +610,7 @@ export function enableConnect(svg, options) {
     for (const [target, type, listener, how] of listeners) {
       target.removeEventListener(type, listener, how);
     }
-    tabStops.remove();
+    tabStops.remove(true);
     layer?.remove();
     layer = null;
     moving = null;

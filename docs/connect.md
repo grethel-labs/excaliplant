@@ -44,7 +44,9 @@ function enableConnect(svg: SVGSVGElement, options?: ConnectOptions): () => void
 
 - The returned function cancels a running action and removes everything that was
   added: listeners, marks and attributes. Call it when the mode ends.
-  `destroy()` of a [mounted diagram](live.md) does it too. Before you remove the
+  `destroy()` of a [mounted diagram](live.md) does it too. An element that has
+  the focus keeps its tab stop, name and role until the focus leaves it, so that
+  a binding that follows keeps the focus. Before you remove the
   SVG any other way, call it yourself, or the status element and listeners stay.
   Moving the SVG keeps it working.
 - A second call on the same SVG replaces the first one.

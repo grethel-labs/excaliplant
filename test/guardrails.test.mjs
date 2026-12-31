@@ -27,6 +27,8 @@ const renderPackages = new Map([
   ["src/render/png.mjs", new Set(["@resvg/resvg-js"])],
   ["src/render/svg.mjs", new Set(["roughjs", "#font"])],
   ["src/api.mjs", new Set(["#png"])],
+  // The React component. React is an optional peer dependency: nothing else imports it.
+  ["src/browser/react.mjs", new Set(["react"])],
 ]);
 // Package `imports` entries that pick the Node or the browser variant of a file.
 // Each lists `node` before `browser` (so hosts that set both conditions in Node keep the Node variant) and has a `default`, all explicit .mjs files.

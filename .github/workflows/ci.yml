@@ -73,6 +73,9 @@ jobs:
           npm install "$RUNNER_TEMP"/grethel-labs-excaliplant-*.tgz
           cp "$GITHUB_WORKSPACE/scripts/smoke.mjs" .
           node smoke.mjs
+          # Again with React, for the entry that needs it.
+          npm install react react-dom
+          node smoke.mjs
 
   integrations:
     name: Build VS Code and Obsidian bundles
@@ -113,6 +116,8 @@ jobs:
         run: command -v google-chrome >/dev/null || npx playwright-core install --with-deps chromium
       - name: Open the built site in a browser
         run: npm run site:smoke -- --shots "$RUNNER_TEMP/site-shots"
+      # The React component is also tested with React 18.
+      - run: npm ci --prefix test/react18
       # These tests skip without the variable. With it, a missing browser fails.
       - name: Run the browser tests
         env:
