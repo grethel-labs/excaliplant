@@ -57,7 +57,8 @@ the diagram, also together with `layout`.
   states, C4 boundaries, DOT clusters and groups of graph data. Diagram types
   without groups ignore `collapsible`, and report `collapsed` with a diagnostic.
 - An ID that is no group of the diagram gives one diagnostic, and the rest of the
-  list counts. A value that is not an array of strings, or has more entries than
+  list counts. One list can serve all `newpage` pages, and with `renderAll()` all
+  blocks: only IDs that are a group on none of them are reported. A value that is not an array of strings, or has more entries than
   `limits.maxNodes`, is ignored with a diagnostic. Neither stops a strict render.
 - A group with nothing to see inside stays as it is and gets no control. The
   regions of a composite state cannot be collapsed on their own.
@@ -93,6 +94,9 @@ and between the group and its own content, are not drawn.
 - A merged line shows its number, such as `×3`, after the label if all have the
   same one. Heads, line style, width and colour are kept if all agree. If not,
   the line is solid, has the normal width and colour and the usual arrowhead.
+  Labels that differ and labels at the ends of the edges are not shown.
+- Notes on the links (`note on link`) follow below the number, three at most. If
+  there are more, `(+2)` says how many are missing.
 - Its ID is `<from>-><to>#merged`, with `--` for lines without heads and `<->` for
   two heads, and its scene metadata has the number as `count`. It has no hook and
   no tooltip, because those of its parts may contradict each other.
@@ -106,6 +110,12 @@ What belongs to a hidden element is not drawn, and gives no diagnostic. It is ba
 when the group is expanded. Hooks, tooltips, statuses and badges of the group
 itself stay.
 
+A hook or tooltip for `element:<id>` can name a part that is only drawn while a
+group is collapsed, such as the number or a merged line. While the group is
+expanded, that part is missing: this gives a diagnostic, and an error with
+`strict`. Use the alias of the group instead, or add such a directive only while
+the group is in `collapsed`.
+
 A collapsed group without a status of its own shows the worst one inside. The
 order is `error`, `warning`, `unknown`, `busy`, `off`, `ok`. The text of the status
 names the element: `NAS: disk full (+2)` means that two more are in the same
@@ -117,10 +127,15 @@ collapsed group itself.
 
 With [`previousLayout`](../README.md#stable-layout) the surroundings stay in place.
 A collapsed group shrinks to the place of its title, and an expanded one gets its
-content back as it was, moved with the group. Neighbours only move
+content back, moved with the group. Neighbours only move
 when they would overlap.
 
-`result.layout` therefore also holds the arrangement inside collapsed groups. It
+Usually the drawing is the same as before. In some diagrams a detail stays
+different after collapsing and expanding: a title that made room for a line keeps
+its new position, a group that a wide collapsed node made wider keeps the width, or
+a connection keeps a new route.
+
+`result.layout` also holds the arrangement inside collapsed groups. It
 is plain JSON, contains only elements of the diagram, and does not grow with
 repeated use. A diagram that is collapsed from its first render on has no such
 arrangement, so expanding finds a new one.
@@ -156,5 +171,7 @@ renders again.
   marked with `preventDefault()`: a host that drags or pans should leave such
   events alone (`event.defaultPrevented`).
 
-Without `enableGroups()` the control is a drawing with a text alternative, also in
-exported files. Use `collapsed` without `collapsible` for a static picture.
+Without `enableGroups()` the control in an SVG rendered with `interactive: true` is
+an image with the text `Expanded` or `Collapsed, 3 hidden`, not a button. Other SVG
+files, PNG and `.excalidraw` files show the drawing without such a text. Use
+`collapsed` without `collapsible` for a static picture.
