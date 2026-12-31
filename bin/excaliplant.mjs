@@ -349,7 +349,7 @@ async function main() {
     const source = inputStat ? readFileSync(opts.input, "utf8") : await readStdin(limit);
     let data;
     try {
-      data = JSON.parse(source);
+      data = JSON.parse(source.replace(/^\uFEFF/, ""));
     } catch (error) {
       throw new Error(`Graph data is not valid JSON: ${error.message}`);
     }

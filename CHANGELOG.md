@@ -10,7 +10,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 - Bundle the package for the browser with Vite, esbuild, webpack or Rollup without plugins: the `browser` condition embeds the font and makes `toPng()` reject with `PNG_UNAVAILABLE`; `toSvg({ fontUrl })` loads the font from your own URL.
 - Drawing elements name their node, group or edge in `customData.excaliplantElement`, and interactive SVG in `data-excaliplant-kind`, `-key`, `-from` and `-to`. Edges have IDs such as `orders->payments#1`.
-- Render diagrams from structured JSON data with `renderGraph(data, options)` or the `--graph-data` CLI flag. Nodes, groups and edges use the layout and drawing of graph diagrams, labels are shown as written, and invalid data reports the JSON path. See [Graph data](docs/graph-data.md).
+- Render diagrams from structured JSON data with `renderGraph(data, options)` or the `--graph-data` CLI flag. Nodes, groups and edges use the layout and drawing of graph diagrams, labels are shown as written, and invalid data reports the JSON path. The package ships the JSON Schema as `@grethel-labs/excaliplant/graph-data.schema.json`. See [Graph data](docs/graph-data.md).
 - Set a target width-to-height ratio for graph layouts with the `aspectRatio` API option or the `--aspect-ratio` CLI flag.
 - Configure a hook with `click-mode:button` to run an action on every activation with a momentary pressed style.
 - Add plain-text `@tooltip` bindings for diagram elements, connections and labels, with native tooltips in the Playground.

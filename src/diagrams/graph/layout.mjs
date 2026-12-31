@@ -68,7 +68,9 @@ export function sizeGraph(model, theme, sizeNode) {
     // Structured input (`renderGraph`) shows its text as written.
     const literal = node.data.literal === true;
     // Internal marker stereotypes (bundled stdlib shims) are never displayed.
-    const shown = node.stereotypes.filter((s) => !/^(c4|c4boundary)$/i.test(s));
+    const shown = literal
+      ? node.stereotypes
+      : node.stereotypes.filter((s) => !/^(c4|c4boundary)$/i.test(s));
     const stereo = !hideStereo && shown.length ? shown.map((s) => `«${s}»`).join(" ") : "";
     if (node.data.fixed) {
       node.width = node.data.fixed[0];

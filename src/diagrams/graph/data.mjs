@@ -10,7 +10,7 @@
 import { GraphDataError, LimitError } from "../../core/errors.mjs";
 import { NATIVE_HEADS } from "../../draw/canvas.mjs";
 import { GraphModel } from "../../model/graph.mjs";
-import { parseColor } from "../../syntax/color.mjs";
+import { parseStrictColor } from "../../syntax/color.mjs";
 import { drawGraph } from "./draw.mjs";
 import { layoutGraph } from "./layout.mjs";
 import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
@@ -22,86 +22,95 @@ import { DESCRIPTIVE_KEYWORDS } from "./parse.mjs";
  */
 
 /**
- * Colours of a node or group. Each is a colour name (`red`) or a hex value (`#ff8800`).
- * @typedef {object} GraphDataColors
- * @property {string} [fill]
- * @property {string} [stroke]
- * @property {string} [text]
- * @property {"solid" | "dashed" | "dotted"} [strokeStyle]
- * @property {number} [strokeWidth]
+ * An arrowhead name.
+ * @typedef {"arrow" | "bar" | "dot" | "circle" | "circle_outline" | "triangle" | "triangle_outline" | "diamond" | "diamond_outline" | "crowfoot_one" | "crowfoot_many" | "crowfoot_one_or_many" | "cross" | "plus" | "socket" | "half_top" | "half_bottom" | "zero_one" | "zero_many" | "one_one" | "async"} GraphDataHead
  */
 
 /**
- * A node. A node that is the `parent` of another node is drawn as a group.
+ * The style of a line.
+ * @typedef {"solid" | "dashed" | "dotted"} GraphDataLine
+ */
+
+/**
+ * Colours of a node or group: a colour name such as `red`, `transparent`, or
+ * `#rgb`, `#rrggbb` or `#rrggbbaa`.
+ * @typedef {object} GraphDataColors
+ * @property {string | null} [fill]
+ * @property {string | null} [stroke]
+ * @property {string | null} [text]
+ */
+
+/**
+ * Colours of an edge.
+ * @typedef {object} GraphDataEdgeColors
+ * @property {string | null} [stroke] The line and its labels. Same forms as {@link GraphDataColors}.
+ */
+
+/**
+ * A node. Every optional field can be `null`, which means "not given".
  * @typedef {object} GraphDataNode
  * @property {string} id Stable ID chosen by the author. Unique among nodes.
- * @property {string} [label] Text shown in the node, as written. Defaults to the ID.
- * @property {GraphDataShape} [shape] Defaults to `rectangle`.
+ * @property {string | null} [label] Text shown in the node, as written. Defaults to the ID.
+ * @property {GraphDataShape | null} [shape] Defaults to `rectangle`.
  * @property {string | null} [parent] ID of the group that contains this node.
- * @property {string} [description] Second text block under the label, as written.
- * @property {string[]} [stereotypes] Shown as `«name»` above the label.
- * @property {string} [link] An `http:`, `https:` or `mailto:` URL.
- * @property {string} [tooltip] Plain text tooltip.
- * @property {string[]} [classes] Hook classes.
- * @property {string} [hook] Hook ID.
- * @property {GraphDataColors} [colors]
+ * @property {boolean | null} [group] `true` draws the node as a group even without children. A node with children is a group; `false` is an error then.
+ * @property {string | null} [description] Second text block under the label, as written.
+ * @property {readonly string[] | null} [stereotypes] Shown as `«name»` above the label.
+ * @property {string | null} [link] An `http:`, `https:` or `mailto:` URL.
+ * @property {string | null} [tooltip] Plain text tooltip.
+ * @property {readonly string[] | null} [classes] Hook classes. Duplicates are merged.
+ * @property {string | null} [hook] Hook ID.
+ * @property {GraphDataColors | null} [colors]
+ * @property {GraphDataLine | null} [line] Outline style. Defaults to `solid`.
+ * @property {number | null} [lineWidth] Outline width above 0 and at most 20.
  */
 
 /**
- * @typedef {object} GraphDataEdgeColors
- * @property {string} [stroke] Colour of the line and of its labels.
- */
-
-/**
- * An arrowhead name: `arrow`, `triangle`, `triangle_outline`, `diamond`, `diamond_outline`,
- * `bar`, `dot`, `circle`, `circle_outline`, `cross`, `plus`, `socket`, `crowfoot_one`,
- * `crowfoot_many`, `crowfoot_one_or_many`, `zero_one`, `zero_many`, `one_one`,
- * `half_top`, `half_bottom` or `async`.
- * @typedef {string} GraphDataHead
- */
-
-/**
+ * An edge. Every optional field can be `null`, which means "not given".
  * @typedef {object} GraphDataEdge
- * @property {string} [id] Stable ID chosen by the author. Unique among edges. Without it the edge is `<from>-><to>#<n>`.
+ * @property {string | null} [id] Stable ID chosen by the author. Unique among edges. Without it the edge is `<from>-><to>#<n>`.
  * @property {string} from ID of the node or group where the edge starts.
  * @property {string} to ID of the node or group where the edge ends.
- * @property {string} [label] Text on the edge, as written.
- * @property {string} [fromLabel] Text near the start, as written.
- * @property {string} [toLabel] Text near the end, as written.
- * @property {"solid" | "dashed" | "dotted"} [line] Defaults to `solid`.
- * @property {GraphDataHead} [startHead] No head by default.
- * @property {GraphDataHead} [endHead] No head by default.
- * @property {string[]} [classes] Hook classes.
- * @property {string} [hook] Hook ID.
- * @property {GraphDataEdgeColors} [colors]
+ * @property {string | null} [label] Text on the edge, as written.
+ * @property {string | null} [fromLabel] Text near the start, as written.
+ * @property {string | null} [toLabel] Text near the end, as written.
+ * @property {GraphDataHead | null} [startHead] No head by default.
+ * @property {GraphDataHead | null} [endHead] No head by default.
+ * @property {readonly string[] | null} [classes] Hook classes. Duplicates are merged.
+ * @property {string | null} [hook] Hook ID.
+ * @property {GraphDataEdgeColors | null} [colors]
+ * @property {GraphDataLine | null} [line] Defaults to `solid`.
+ * @property {number | null} [lineWidth] Line width above 0 and at most 20.
  */
 
 /**
- * Structured input of `renderGraph`.
+ * Structured input of `renderGraph`. Every optional field can be `null`, which means "not given".
  * @typedef {object} GraphData
- * @property {string} [$schema] Ignored. Lets editors link the JSON Schema.
+ * @property {string | null} [$schema] Ignored. Lets editors link the JSON Schema.
  * @property {1} version
- * @property {string} [title] Shown above the diagram, as written.
- * @property {"TB" | "LR"} [direction] Top to bottom (default) or left to right.
- * @property {GraphDataNode[]} nodes
- * @property {GraphDataEdge[]} [edges]
+ * @property {string | null} [title] Shown above the diagram, as written.
+ * @property {"TB" | "LR" | null} [direction] Top to bottom (default) or left to right.
+ * @property {readonly GraphDataNode[]} nodes
+ * @property {readonly GraphDataEdge[] | null} [edges]
  */
 
 /** Longest node, edge and hook ID in characters. */
 const MAX_ID_LENGTH = 256;
+/** Longest hook ID and hook class in characters. */
+const MAX_HOOK_LENGTH = 64;
 /** Most groups a node can sit inside. ELK recurses per level and overflows the stack not far above this. */
 const MAX_NESTING = 64;
 /** Most stereotypes and hook classes per element. */
 const MAX_LIST = 32;
 const MAX_LINK_LENGTH = 2048;
-const MAX_COLOR_LENGTH = 64;
+const MAX_LINE_WIDTH = 20;
 /** Same grammar as `@hook` IDs and classes. */
 const HOOK_NAME = /^[A-Za-z_][\w-]{0,63}$/;
-const LINK = /^(?:https?:|mailto:)[^\s\u0000-\u001f\u007f-\u009f]+$/i;
-// Controls other than tab and newline (C0, DEL, C1).
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/;
+const LINK = /^(?:https?:|mailto:)[^\s\u0000-\u001f\u007f-\u009f￾￿]+$/i;
+// Controls other than tab and newline (C0, DEL, C1), and the noncharacters that XML and PNG export reject.
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f￾￿]/;
 const CONTROLS = new RegExp(CONTROL.source, "g");
-const ID_CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+const ID_CONTROL = /[\u0000-\u001f\u007f-\u009f￾￿]/;
 /** ELK's name for the root of the graph. */
 const RESERVED_ID = "__root";
 
@@ -140,6 +149,7 @@ const NODE_FIELDS = new Set([
   "label",
   "shape",
   "parent",
+  "group",
   "description",
   "stereotypes",
   "link",
@@ -147,6 +157,8 @@ const NODE_FIELDS = new Set([
   "classes",
   "hook",
   "colors",
+  "line",
+  "lineWidth",
 ]);
 const EDGE_FIELDS = new Set([
   "id",
@@ -155,14 +167,15 @@ const EDGE_FIELDS = new Set([
   "label",
   "fromLabel",
   "toLabel",
-  "line",
   "startHead",
   "endHead",
   "classes",
   "hook",
   "colors",
+  "line",
+  "lineWidth",
 ]);
-const COLOR_FIELDS = new Set(["fill", "stroke", "text", "strokeStyle", "strokeWidth"]);
+const COLOR_FIELDS = new Set(["fill", "stroke", "text"]);
 const EDGE_COLOR_FIELDS = new Set(["stroke"]);
 const ROOT_FIELDS = new Set(["$schema", "version", "title", "direction", "nodes", "edges"]);
 
@@ -189,9 +202,9 @@ export const graphDataModule = Object.freeze({
 /**
  * Hooks can bind to edges through this alias. The leading NUL cannot occur in
  * a node ID, so edge and node aliases never meet.
- * @param {string} key Edge key.
+ * @param {string} id Internal edge number.
  */
-const edgeAlias = (key) => `\u0000edge:${key}`;
+const edgeAlias = (id) => `\u0000edge:${id}`;
 
 /**
  * @typedef {object} Check
@@ -211,16 +224,14 @@ export function buildGraphModel(data, ctx) {
   /** @type {Check} */
   const check = { ctx, budget: ctx.limits.maxInputBytes };
   const root = object(data, "");
-  unknownFields(check, root, "", ROOT_FIELDS);
   if (own(root, "version") !== 1) fail("version", "must be 1");
+  unknownFields(check, root, "", ROOT_FIELDS);
   const nodeList = own(root, "nodes");
   if (!Array.isArray(nodeList)) fail("nodes", "must be an array");
-  if (nodeList.length > ctx.limits.maxNodes)
-    throw new LimitError(`More than ${ctx.limits.maxNodes} nodes`);
+  if (nodeList.length > ctx.limits.maxNodes) tooMany("nodes", ctx.limits.maxNodes);
   const edgeList = own(root, "edges") ?? [];
   if (!Array.isArray(edgeList)) fail("edges", "must be an array");
-  if (edgeList.length > ctx.limits.maxEdges)
-    throw new LimitError(`More than ${ctx.limits.maxEdges} edges`);
+  if (edgeList.length > ctx.limits.maxEdges) tooMany("edges", ctx.limits.maxEdges);
 
   const model = new GraphModel("graph");
   model.meta.literal = true;
@@ -265,6 +276,8 @@ export function buildGraphModel(data, ctx) {
   const indexOf = new Map();
   /** @type {(string | null)[]} */
   const parentIds = [];
+  /** @type {(boolean | undefined)[]} */
+  const groups = [];
   for (let i = 0; i < count; i++) {
     const path = `nodes[${i}]`;
     const item = object(nodeList[i], path);
@@ -274,28 +287,24 @@ export function buildGraphModel(data, ctx) {
     if (previous !== undefined) fail(`${path}.id`, `duplicate ID "${id}" (see nodes[${previous}])`);
     const shapeName = choice(item, path, "shape", SHAPES) ?? "rectangle";
     const kind = /** @type {import("./parse.mjs").ElementKind} */ (SHAPES.get(shapeName));
-    const parent = parentOf(item, path);
+    const group = flag(item, path, "group");
     const node = model.addNode(id, {
       label: optionalText(check, item, path, "label") ?? id,
       shape: kind.shape,
       role: kind.role,
       keyword: shapeName,
-      container: kind.container === true,
+      container: kind.container === true || group === true,
       description: optionalText(check, item, path, "description") ?? "",
-      stereotypes: list(check, item, path, "stereotypes", (value, at) => text(check, value, at)),
-      colors: colors(check, item, path, "colors", COLOR_FIELDS, true),
+      stereotypes: list(item, path, "stereotypes", (value, at) => text(check, value, at)),
+      colors: outline(item, path, colors(check, item, path, "colors", COLOR_FIELDS)),
       link: link(check, item, path),
       data: { literal: true },
     });
     nodes.push(node);
     indexOf.set(id, i);
-    parentIds.push(parent);
-    const classes = hookClasses(check, item, path);
-    addHook(path, {
-      target: id,
-      classes,
-      hook: hookId(item, path),
-    });
+    parentIds.push(parentOf(item, path));
+    groups.push(group);
+    addHook(path, { target: id, classes: hookClasses(item, path), hook: hookId(item, path) });
     const tip = optionalText(check, item, path, "tooltip");
     if (tip?.trim()) tooltips.push({ selector: "alias", target: id, text: tip, line: 0 });
   }
@@ -314,13 +323,16 @@ export function buildGraphModel(data, ctx) {
   for (let i = 0; i < count; i++) {
     if (parents[i] >= 0) model.reparent(nodes[i], nodes[parents[i]]);
   }
-  for (const node of nodes) if (node.children.length) node.container = true;
+  for (let i = 0; i < count; i++) {
+    if (!nodes[i].children.length) continue;
+    if (groups[i] === false)
+      fail(`nodes[${i}].group`, "must not be false for a node that contains other nodes");
+    nodes[i].container = true;
+  }
 
-  // Edges.
-  /** @type {Map<string, number>} Ordered pair → edges without an ID seen so far. */
-  const pairs = new Map();
-  /** @type {Map<string, string>} Edge key → path where it was defined. */
-  const keys = new Map();
+  // Edges. The public ID comes from identifyGraph(): the author's ID, or <from>-><to>#<n>.
+  /** @type {Map<string, string>} Author ID → path where it was given. */
+  const authorIds = new Map();
   for (let i = 0; i < edgeList.length; i++) {
     const path = `edges[${i}]`;
     const item = object(edgeList[i], path);
@@ -328,37 +340,58 @@ export function buildGraphModel(data, ctx) {
     const from = endpoint(item, path, "from", indexOf);
     const to = endpoint(item, path, "to", indexOf);
     const author = own(item, "id") === undefined ? undefined : identifier(check, item, path, "id");
-    // Edges with an ID of their own do not count: adding one never renames another edge.
-    const key = author ?? derivedKey(pairs, from, to);
-    const first = keys.get(key);
-    if (first !== undefined)
-      fail(
-        author === undefined ? path : `${path}.id`,
-        author === undefined
-          ? `its default ID "${shown(key)}" is already used by ${first}; give it an id`
-          : `duplicate ID "${key}" (see ${first})`,
-      );
-    keys.set(key, author === undefined ? path : `${path}.id`);
-    const head = (/** @type {string} */ name) => {
-      const value = choice(item, path, name, HEADS);
-      return value ?? null;
-    };
+    if (author !== undefined) {
+      const first = authorIds.get(author);
+      if (first !== undefined) fail(`${path}.id`, `duplicate ID "${author}" (see ${first})`);
+      authorIds.set(author, `${path}.id`);
+    }
+    const spec = colors(check, item, path, "colors", EDGE_COLOR_FIELDS);
     const edge = model.connect(from, to, {
-      startHead: head("startHead"),
-      endHead: head("endHead"),
+      authorId: author,
+      startHead: choice(item, path, "startHead", HEADS) ?? null,
+      endHead: choice(item, path, "endHead", HEADS) ?? null,
       lineStyle: choice(item, path, "line", LINE_STYLES) ?? "solid",
-      color: colors(check, item, path, "colors", EDGE_COLOR_FIELDS, false).stroke ?? null,
+      thickness: lineWidth(item, path) ?? null,
+      color: spec.stroke ?? null,
       label: optionalText(check, item, path, "label") ?? null,
       fromLabel: optionalText(check, item, path, "fromLabel") ?? null,
       toLabel: optionalText(check, item, path, "toLabel") ?? null,
-      data: { literal: true, key },
+      data: { literal: true },
     });
-    const classes = hookClasses(check, item, path);
+    const classes = hookClasses(item, path);
     const hook = hookId(item, path);
-    if (hook !== undefined || classes.length) edge.data.hookAlias = edgeAlias(key);
-    addHook(path, { target: edgeAlias(key), classes, hook });
+    if (hook !== undefined || classes.length) edge.data.hookAlias = edgeAlias(edge.id);
+    addHook(path, { target: edgeAlias(edge.id), classes, hook });
   }
   return { model, hooks, tooltips };
+}
+
+/**
+ * Add the outline of a node, from `line` and `lineWidth`, to its colours.
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @param {import("../../syntax/color.mjs").ColorSpec} spec
+ * @returns {import("../../syntax/color.mjs").ColorSpec}
+ */
+function outline(item, path, spec) {
+  const line = choice(item, path, "line", LINE_STYLES);
+  if (line) spec.strokeStyle = /** @type {GraphDataLine} */ (line);
+  const width = lineWidth(item, path);
+  if (width !== undefined) spec.strokeWidth = width;
+  return spec;
+}
+
+/**
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @returns {number | undefined}
+ */
+function lineWidth(item, path) {
+  const width = own(item, "lineWidth");
+  if (width === undefined) return undefined;
+  if (typeof width !== "number" || !Number.isFinite(width) || width <= 0 || width > MAX_LINE_WIDTH)
+    fail(`${path}.lineWidth`, `must be a number above 0 and at most ${MAX_LINE_WIDTH}`);
+  return width;
 }
 
 /**
@@ -372,8 +405,7 @@ function identifier(check, item, path, name) {
   const value = own(item, name);
   if (typeof value !== "string") fail(`${path}.${name}`, "must be a string");
   if (!value) fail(`${path}.${name}`, "must not be empty");
-  if (value.length > MAX_ID_LENGTH)
-    fail(`${path}.${name}`, `must have at most ${MAX_ID_LENGTH} characters`);
+  if (value.length > MAX_ID_LENGTH) tooLong(`${path}.${name}`, MAX_ID_LENGTH);
   if (ID_CONTROL.test(value)) fail(`${path}.${name}`, "must not contain control characters");
   if (value === RESERVED_ID) fail(`${path}.${name}`, `"${RESERVED_ID}" is reserved`);
   spend(check, value.length, `${path}.${name}`);
@@ -394,19 +426,6 @@ function endpoint(item, path, name, known) {
 }
 
 /**
- * `<from>-><to>#<n>`, where n counts the edges without an ID of the same ordered pair, from 1.
- * @param {Map<string, number>} pairs
- * @param {string} from
- * @param {string} to
- */
-function derivedKey(pairs, from, to) {
-  const pair = `${from}\u0000${to}`;
-  const n = (pairs.get(pair) ?? 0) + 1;
-  pairs.set(pair, n);
-  return `${from}->${to}#${n}`;
-}
-
-/**
  * The `parent` ID, or null for a top-level node. Whether it exists is checked once all nodes are known.
  * @param {Record<string, unknown>} item
  * @param {string} path
@@ -416,29 +435,45 @@ function parentOf(item, path) {
   const value = own(item, "parent") ?? null;
   if (value === null) return null;
   if (typeof value !== "string") fail(`${path}.parent`, "must be a string or null");
-  if (value.length > MAX_ID_LENGTH) fail(`${path}.parent`, "is too long");
+  if (value.length > MAX_ID_LENGTH) tooLong(`${path}.parent`, MAX_ID_LENGTH);
   return value;
+}
+
+/**
+ * @param {Record<string, unknown>} item
+ * @param {string} path
+ * @param {string} name
+ * @returns {boolean | undefined}
+ */
+function flag(item, path, name) {
+  const value = own(item, name);
+  if (value !== undefined && typeof value !== "boolean")
+    fail(`${path}.${name}`, "must be true or false");
+  return /** @type {boolean | undefined} */ (value);
 }
 
 /** @param {Record<string, unknown>} item @param {string} path */
 function hookId(item, path) {
   const value = own(item, "hook");
-  if (value === undefined) return undefined;
-  if (typeof value !== "string") fail(`${path}.hook`, "must be a string");
+  return value === undefined ? undefined : hookName(value, `${path}.hook`);
+}
+
+/**
+ * @param {unknown} value
+ * @param {string} at
+ * @returns {string}
+ */
+function hookName(value, at) {
+  if (typeof value !== "string") fail(at, "must be a string");
+  if (value.length > MAX_HOOK_LENGTH) tooLong(at, MAX_HOOK_LENGTH);
   if (!HOOK_NAME.test(value))
-    fail(`${path}.hook`, "must start with a letter or _ and use only letters, digits, _ and -");
+    fail(at, "must start with a letter or _ and use only letters, digits, _ and -");
   return value;
 }
 
-/** @param {Check} check @param {Record<string, unknown>} item @param {string} path */
-function hookClasses(check, item, path) {
-  const names = list(check, item, path, "classes", (value, at) => {
-    if (typeof value !== "string") fail(at, "must be a string");
-    if (!HOOK_NAME.test(value))
-      fail(at, "must start with a letter or _ and use only letters, digits, _ and -");
-    return value;
-  });
-  return [...new Set(names)];
+/** @param {Record<string, unknown>} item @param {string} path */
+function hookClasses(item, path) {
+  return [...new Set(list(item, path, "classes", hookName))];
 }
 
 /** @param {Check} check @param {Record<string, unknown>} item @param {string} path */
@@ -446,8 +481,7 @@ function link(check, item, path) {
   const value = own(item, "link");
   if (value === undefined) return null;
   if (typeof value !== "string") fail(`${path}.link`, "must be a string");
-  if (value.length > MAX_LINK_LENGTH)
-    fail(`${path}.link`, `must have at most ${MAX_LINK_LENGTH} characters`);
+  if (value.length > MAX_LINK_LENGTH) tooLong(`${path}.link`, MAX_LINK_LENGTH);
   if (!LINK.test(value)) fail(`${path}.link`, "must be an http, https or mailto URL");
   spend(check, value.length, `${path}.link`);
   return value;
@@ -517,15 +551,15 @@ function rejectDeepNesting(parents) {
 }
 
 /**
+ * Read the optional colours of an object. Only the strict colour forms pass.
  * @param {Check} check
  * @param {Record<string, unknown>} item
  * @param {string} path
  * @param {string} name
  * @param {Set<string>} fields
- * @param {boolean} full Whether the object can set strokes beyond the colour.
  * @returns {import("../../syntax/color.mjs").ColorSpec}
  */
-function colors(check, item, path, name, fields, full) {
+function colors(check, item, path, name, fields) {
   /** @type {import("../../syntax/color.mjs").ColorSpec} */
   const spec = {};
   const raw = own(item, name);
@@ -533,23 +567,14 @@ function colors(check, item, path, name, fields, full) {
   const at = `${path}.${name}`;
   const value = object(raw, at);
   unknownFields(check, value, at, fields);
-  for (const key of ["fill", "stroke", "text"]) {
-    if (!fields.has(key)) continue;
+  for (const key of fields) {
     const color = own(value, key);
     if (color === undefined) continue;
     if (typeof color !== "string") fail(`${at}.${key}`, "must be a string");
-    const parsed = color.length > MAX_COLOR_LENGTH ? null : parseColor(color);
-    if (!parsed) fail(`${at}.${key}`, 'must be a colour name or hex value such as "#ff8800"');
+    const parsed = parseStrictColor(color);
+    if (!parsed)
+      fail(`${at}.${key}`, 'must be a colour name, "transparent" or a hex value such as "#ff8800"');
     /** @type {any} */ (spec)[key] = parsed;
-  }
-  if (!full) return spec;
-  const strokeStyle = choice(value, at, "strokeStyle", LINE_STYLES);
-  if (strokeStyle) spec.strokeStyle = /** @type {"solid" | "dashed" | "dotted"} */ (strokeStyle);
-  const width = own(value, "strokeWidth");
-  if (width !== undefined) {
-    if (typeof width !== "number" || !Number.isFinite(width) || width <= 0 || width > 20)
-      fail(`${at}.strokeWidth`, "must be a number above 0 and at most 20");
-    spec.strokeWidth = width;
   }
   return spec;
 }
@@ -557,18 +582,17 @@ function colors(check, item, path, name, fields, full) {
 /**
  * Read an optional array of values.
  * @template T
- * @param {Check} check
  * @param {Record<string, unknown>} item
  * @param {string} path
  * @param {string} name
  * @param {(value: unknown, at: string) => T} read
  * @returns {T[]}
  */
-function list(check, item, path, name, read) {
+function list(item, path, name, read) {
   const raw = own(item, name);
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) fail(`${path}.${name}`, "must be an array");
-  if (raw.length > MAX_LIST) fail(`${path}.${name}`, `must have at most ${MAX_LIST} entries`);
+  if (raw.length > MAX_LIST) tooMany(`${path}.${name}`, MAX_LIST);
   return raw.map((value, j) => read(value, `${path}.${name}[${j}]`));
 }
 
@@ -583,7 +607,7 @@ function list(check, item, path, name, read) {
 function text(check, value, at) {
   if (typeof value !== "string") fail(at, "must be a string");
   const max = check.ctx.limits.maxTextLength;
-  if (value.length > max) throw new LimitError(`${at}: longer than ${max} characters`);
+  if (value.length > max) tooLong(at, max);
   spend(check, value.length, at);
   const lines = value.replace(/\r\n?/g, "\n");
   if (!CONTROL.test(lines)) return lines;
@@ -600,7 +624,7 @@ function text(check, value, at) {
  */
 function optionalText(check, item, path, name) {
   const value = own(item, name);
-  return value === undefined ? undefined : text(check, value, path ? `${path}.${name}` : name);
+  return value === undefined ? undefined : text(check, value, join(path, name));
 }
 
 /**
@@ -614,10 +638,9 @@ function optionalText(check, item, path, name) {
 function choice(item, path, name, allowed) {
   const value = own(item, name);
   if (value === undefined) return undefined;
-  const at = path ? `${path}.${name}` : name;
   if (typeof value !== "string" || !allowed.has(value)) {
     const names = [...allowed].map((entry) => (Array.isArray(entry) ? entry[0] : entry));
-    fail(at, `must be one of ${names.join(", ")}`);
+    fail(join(path, name), `must be one of ${names.join(", ")}`);
   }
   return value;
 }
@@ -637,7 +660,8 @@ function spend(check, length, at) {
 }
 
 /**
- * Report fields the format does not define. They are ignored, or rejected in strict mode.
+ * Report fields the format does not define. They are ignored, or rejected in
+ * strict mode. The path is the field itself.
  * @param {Check} check
  * @param {Record<string, unknown>} item
  * @param {string} path
@@ -645,7 +669,7 @@ function spend(check, length, at) {
  */
 function unknownFields(check, item, path, known) {
   for (const key of Object.keys(item)) {
-    if (!known.has(key)) warn(check, path, `unknown field ${JSON.stringify(key.slice(0, 40))}`);
+    if (!known.has(key)) warn(check, join(path, shown(key)), "unknown field");
   }
 }
 
@@ -657,7 +681,7 @@ function unknownFields(check, item, path, known) {
 function warn(check, path, message) {
   const { diagnostics } = check.ctx;
   if (diagnostics.strict) fail(path, message);
-  diagnostics.warn(`${path || "Graph data"}: ${message}`);
+  diagnostics.warn(`${path}: ${message}`);
 }
 
 /**
@@ -673,18 +697,44 @@ function object(value, path) {
 }
 
 /**
- * Own property only, so values on `Object.prototype` never leak in.
+ * Own property only, so values on `Object.prototype` never leak in. `null`
+ * means the same as a missing field.
  * @param {Record<string, unknown>} item
  * @param {string} name
  */
 function own(item, name) {
-  return Object.hasOwn(item, name) ? item[name] : undefined;
+  const value = Object.hasOwn(item, name) ? item[name] : undefined;
+  return value === null ? undefined : value;
+}
+
+/** @param {string} path @param {string} name */
+function join(path, name) {
+  return path ? `${path}.${name}` : name;
 }
 
 /** @param {string} value ID text for a message: short, quoted by the caller. */
 function shown(value) {
   const text = value.length > 60 ? `${value.slice(0, 57)}...` : value;
   return text.replace(CONTROLS, "?").replaceAll("\n", "?");
+}
+
+/**
+ * Everything over a limit is a {@link LimitError} that names the path.
+ * @param {string} path
+ * @param {number} max
+ * @returns {never}
+ */
+function tooLong(path, max) {
+  throw new LimitError(`${path}: longer than ${max} characters`);
+}
+
+/**
+ * @param {string} path
+ * @param {number} max
+ * @returns {never}
+ */
+function tooMany(path, max) {
+  throw new LimitError(`${path}: more than ${max} entries`);
 }
 
 /**

@@ -1,23 +1,24 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grethel-labs.github.io/excaliplant/graph-data.schema.json",
   "title": "excaliplant graph data",
-  "description": "Structured input of renderGraph() and of the CLI option --graph-data. Not related to @startjson. Text is shown as written. Fields the format does not define are ignored with a diagnostic, or rejected in strict mode.",
+  "description": "Structured input of renderGraph() and of the CLI option --graph-data. Not related to @startjson. Text is shown as written. Every optional field can be null, which means not given. Fields the format does not define are ignored with a diagnostic, or rejected in strict mode.",
   "type": "object",
   "required": ["version", "nodes"],
   "properties": {
     "$schema": {
-      "type": "string",
+      "type": ["string", "null"],
       "description": "Ignored. Lets editors link this schema."
     },
     "version": {
       "const": 1
     },
     "title": {
-      "type": "string",
+      "type": ["string", "null"],
       "description": "Shown above the diagram."
     },
     "direction": {
-      "enum": ["TB", "LR"],
+      "enum": ["TB", "LR", null],
       "default": "TB",
       "description": "Top to bottom, or left to right."
     },
@@ -26,10 +27,10 @@
       "items": {
         "$ref": "#/$defs/node"
       },
-      "description": "At most limits.maxNodes (5000 by default). IDs are unique."
+      "description": "At most limits.maxNodes (5000 by default). IDs are unique. Groups nest at most 64 levels deep and parents never form a cycle."
     },
     "edges": {
-      "type": "array",
+      "type": ["array", "null"],
       "items": {
         "$ref": "#/$defs/edge"
       },
@@ -57,13 +58,12 @@
         "$ref": "#/$defs/hookName"
       },
       "maxItems": 32,
-      "uniqueItems": true,
-      "description": "Hook classes, as in the PlantUML @hook directive."
+      "description": "Hook classes, as in the PlantUML @hook directive. Duplicates are merged."
     },
     "colour": {
       "type": "string",
-      "maxLength": 64,
-      "description": "A colour name such as red, or a hex value such as #ff8800. transparent and none are allowed."
+      "pattern": "^(#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|[a-zA-Z]+)$",
+      "description": "A CSS colour name such as red, transparent, or #rgb, #rrggbb or #rrggbbaa. No gradients and no other forms."
     },
     "node": {
       "type": "object",
@@ -74,7 +74,7 @@
           "description": "Stable ID chosen by the author. Unique among nodes."
         },
         "label": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Text in the node, as written. Defaults to the ID."
         },
         "shape": {
@@ -107,13 +107,14 @@
             "storage",
             "usecase",
             "action",
-            "port"
+            "port",
+            null
           ],
           "default": "rectangle",
           "description": "The PlantUML element keyword the node is drawn like."
         },
         "parent": {
-          "oneOf": [
+          "anyOf": [
             {
               "$ref": "#/$defs/id"
             },
@@ -121,14 +122,14 @@
               "type": "null"
             }
           ],
-          "description": "ID of the group that contains this node. A node with children is a group. Groups nest at most 64 levels deep, and parents never form a cycle."
+          "description": "ID of the group that contains this node."
         },
         "description": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Second text block under the label, as written."
         },
         "stereotypes": {
-          "type": "array",
+          "type": ["array", "null"],
           "items": {
             "type": "string"
           },
@@ -136,43 +137,97 @@
           "description": "Shown as «name» above the label."
         },
         "link": {
-          "type": "string",
+          "type": ["string", "null"],
           "pattern": "^([hH][tT][tT][pP][sS]?|[mM][aA][iI][lL][tT][oO]):\\S+$",
           "maxLength": 2048,
           "description": "An http, https or mailto URL."
         },
         "tooltip": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Plain text tooltip."
         },
         "classes": {
-          "$ref": "#/$defs/classes"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/classes"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "hook": {
-          "$ref": "#/$defs/hookName",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hookName"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Hook ID, unique in the document."
         },
+        "group": {
+          "type": ["boolean", "null"],
+          "description": "true draws the node as a group even without children. A node with children is a group; false is an error then."
+        },
         "colors": {
-          "type": "object",
+          "type": ["object", "null"],
           "properties": {
             "fill": {
-              "$ref": "#/$defs/colour"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "stroke": {
-              "$ref": "#/$defs/colour"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "text": {
-              "$ref": "#/$defs/colour"
-            },
-            "strokeStyle": {
-              "enum": ["solid", "dashed", "dotted"]
-            },
-            "strokeWidth": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "maximum": 20
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/colour"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
-          }
+          },
+          "description": "Only colours. The outline is set with line and lineWidth."
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/line"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outline style."
+        },
+        "lineWidth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/lineWidth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Outline width."
         }
       }
     },
@@ -181,7 +236,14 @@
       "required": ["from", "to"],
       "properties": {
         "id": {
-          "$ref": "#/$defs/id",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Stable ID chosen by the author. Unique among edges. Without it the ID is <from>-><to>#<n>, where n counts the edges without an ID of the same ordered pair from 1, in source order."
         },
         "from": {
@@ -193,20 +255,16 @@
           "description": "ID of the node or group where the edge ends."
         },
         "label": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Text on the edge, as written."
         },
         "fromLabel": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Text near the start, as written."
         },
         "toLabel": {
-          "type": "string",
+          "type": ["string", "null"],
           "description": "Text near the end, as written."
-        },
-        "line": {
-          "enum": ["solid", "dashed", "dotted"],
-          "default": "solid"
         },
         "startHead": {
           "enum": [
@@ -230,7 +288,8 @@
             "zero_one",
             "zero_many",
             "one_one",
-            "async"
+            "async",
+            null
           ],
           "description": "No head by default."
         },
@@ -256,27 +315,79 @@
             "zero_one",
             "zero_many",
             "one_one",
-            "async"
+            "async",
+            null
           ],
           "description": "No head by default."
         },
         "classes": {
-          "$ref": "#/$defs/classes"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/classes"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "hook": {
-          "$ref": "#/$defs/hookName",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/hookName"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Hook ID, unique in the document."
         },
         "colors": {
-          "type": "object",
+          "type": ["object", "null"],
           "properties": {
             "stroke": {
-              "$ref": "#/$defs/colour",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/colour"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "Colour of the line and of its labels."
             }
           }
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/line"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lineWidth": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/lineWidth"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Line width."
         }
       }
+    },
+    "line": {
+      "enum": ["solid", "dashed", "dotted"],
+      "default": "solid"
+    },
+    "lineWidth": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 20
     }
   }
 }

@@ -426,9 +426,16 @@ test("graph data: colours that are not colours are refused before they reach SVG
     "rgb(0,0,0)",
     "red;line:blue",
     `#${"a".repeat(10_000)}`,
+    "red-ish",
+    "red/blue",
+    "none",
+    "application",
+    "abc",
+    "#abcd",
+    "linear-gradient(red, blue)",
+    "red\u0000",
     "",
     3,
-    null,
   ]) {
     for (const data of [
       { version: 1, nodes: [{ id: "a", colors: { fill: colour } }] },
@@ -451,9 +458,28 @@ test("graph data: colours that are not colours are refused before they reach SVG
     version: 1,
     nodes: [{ id: "a", colors: { fill: "Red", stroke: "#0F0", text: "#112233cc" } }],
   });
+  // null is "not given", not a colour.
+  await renderGraph({ version: 1, nodes: [{ id: "a", colors: { fill: null, stroke: null } }] });
   const svg = await result.toSvg({ embedFont: false });
   assert.match(svg, /#ff0000/);
   assert.doesNotMatch(svg, /onload|javascript/);
+});
+
+test("graph data: noncharacters cannot reach the PNG renderer", async () => {
+  const result = await renderGraph(
+    {
+      version: 1,
+      title: "\uFFFE",
+      nodes: [{ id: "a", label: "\uFFFF\uFFFEx", tooltip: "\uFFFF" }],
+    },
+    { theme: "plain" },
+  );
+  assert.ok((await result.toPng()).length > 100);
+  for (const link of ["https://example.org/\uFFFF", "mailto:a@example.org\uFFFE"])
+    await assert.rejects(
+      renderGraph({ version: 1, nodes: [{ id: "a", link }] }),
+      (error) => error instanceof GraphDataError && error.path === "nodes[0].link",
+    );
 });
 
 test("graph data: only http(s) and mailto links are accepted, and they are escaped", async () => {

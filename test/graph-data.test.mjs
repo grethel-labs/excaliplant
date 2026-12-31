@@ -222,7 +222,17 @@ test("GraphModel.addNode never resolves through aliases", () => {
   assert.throws(() => model.addNode("a"), /already exists/);
 });
 
-test("edges carry the author's ID or <from>-><to>#<n> in data.key", async () => {
+/** @param {any} document */
+const elementsOf = (document) => [
+  ...new Set(
+    document.elements
+      .map((e) => e.customData?.excaliplantElement)
+      .filter(Boolean)
+      .map((e) => `${e.kind}:${e.id}`),
+  ),
+];
+
+test("edges carry the author's ID or <from>-><to>#<n> as their public ID", async () => {
   const result = await renderGraph(
     {
       version: 1,
@@ -238,9 +248,31 @@ test("edges carry the author's ID or <from>-><to>#<n> in data.key", async () => 
     OPTIONS,
   );
   assert.deepEqual(
-    result.model.edges.map((e) => e.data.key),
-    ["a->b#1", "b->a#1", "wire", "a->b#2", "a->a#1"],
+    elementsOf(result.excalidraw).filter((e) => e.startsWith("edge:")),
+    ["edge:a->b#1", "edge:b->a#1", "edge:wire", "edge:a->b#2", "edge:a->a#1"],
   );
+  assert.equal(result.model.edges[2].authorId, "wire");
+  // The author's ID does not shift the numbers of the edges without one.
+  assert.equal(result.model.edges[3].authorId ?? null, null);
+});
+
+test("an author's edge ID may equal a derived one, and groups are groups", async () => {
+  const result = await renderGraph(
+    {
+      version: 1,
+      nodes: [{ id: "a" }, { id: "b" }, { id: "g", group: true }, { id: "c", parent: "g" }],
+      edges: [
+        { id: "a->b#1", from: "b", to: "a" },
+        { from: "a", to: "b" },
+      ],
+    },
+    OPTIONS,
+  );
+  const names = elementsOf(result.excalidraw);
+  assert.ok(names.includes("edge:a->b#1"));
+  assert.ok(names.includes("group:g"));
+  assert.ok(names.includes("node:c"));
+  assert.equal(new Set(names).size, names.length);
 });
 
 test("hooks and tooltips bind through the existing hook system", async () => {
@@ -323,7 +355,11 @@ test("the structured input rejects what the format does not allow, with the JSON
   await rejects({ version: 1, nodes: [{ id: 7 }] }, "nodes[0].id", /must be a string/);
   await rejects({ version: 1, nodes: [{ id: "a\nb" }] }, "nodes[0].id", /control characters/);
   await rejects({ version: 1, nodes: [{ id: "a\tb" }] }, "nodes[0].id", /control characters/);
-  await rejects({ version: 1, nodes: [{ id: "x".repeat(257) }] }, "nodes[0].id", /at most 256/);
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: [{ id: "x".repeat(257) }] }, OPTIONS),
+    (error) =>
+      error instanceof LimitError && error.message === "nodes[0].id: longer than 256 characters",
+  );
   await rejects({ version: 1, nodes: [{ id: "__root" }] }, "nodes[0].id", /reserved/);
   await rejects(
     { version: 1, nodes: [{ id: "a", label: 5 }] },
@@ -361,19 +397,29 @@ test("the structured input rejects what the format does not allow, with the JSON
     /colour/,
   );
   await rejects(
-    { version: 1, nodes: [{ id: "a", colors: { strokeStyle: "wavy" } }] },
-    "nodes[0].colors.strokeStyle",
-    /one of solid/,
+    { version: 1, nodes: [{ id: "a", line: "wavy" }] },
+    "nodes[0].line",
+    /one of solid, dashed, dotted/,
   );
   await rejects(
-    { version: 1, nodes: [{ id: "a", colors: { strokeWidth: 0 } }] },
-    "nodes[0].colors.strokeWidth",
+    { version: 1, nodes: [{ id: "a", lineWidth: 0 }] },
+    "nodes[0].lineWidth",
     /above 0/,
   );
   await rejects(
-    { version: 1, nodes: [{ id: "a", colors: { strokeWidth: "3" } }] },
-    "nodes[0].colors.strokeWidth",
+    { version: 1, nodes: [{ id: "a", lineWidth: "3" }] },
+    "nodes[0].lineWidth",
     /above 0/,
+  );
+  await rejects(
+    base({ edges: [{ from: "a", to: "b", lineWidth: 21 }] }),
+    "edges[0].lineWidth",
+    /at most 20/,
+  );
+  await rejects(
+    { version: 1, nodes: [{ id: "a", group: "yes" }] },
+    "nodes[0].group",
+    /true or false/,
   );
   await rejects(
     { ...base(), edges: [{ from: "a", to: "b", colors: { stroke: 1 } }] },
@@ -457,16 +503,6 @@ test("duplicate IDs, unknown references and parent cycles are named", async () =
   );
   await rejects(
     base({
-      edges: [
-        { id: "a->b#1", from: "b", to: "a" },
-        { from: "a", to: "b" },
-      ],
-    }),
-    "edges[1]",
-    /default ID "a->b#1" is already used by edges\[0\]\.id/,
-  );
-  await rejects(
-    base({
       nodes: [{ id: "a", hook: "same" }, { id: "b" }],
       edges: [{ from: "a", to: "b", hook: "same" }],
     }),
@@ -489,10 +525,23 @@ test("hook names, classes and links are validated", async () => {
     "nodes[0].classes[1]",
     /start with a letter/,
   );
-  await rejects(
-    { version: 1, nodes: [{ id: "a", classes: Array.from({ length: 33 }, (_, i) => `c${i}`) }] },
-    "nodes[0].classes",
-    /at most 32/,
+  await assert.rejects(
+    renderGraph(
+      { version: 1, nodes: [{ id: "a", classes: Array.from({ length: 33 }, (_, i) => `c${i}`) }] },
+      OPTIONS,
+    ),
+    (error) =>
+      error instanceof LimitError && error.message === "nodes[0].classes: more than 32 entries",
+  );
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: [{ id: "a", link: `https://e.org/${"x".repeat(2048)}` }] }),
+    (error) =>
+      error instanceof LimitError && error.message === "nodes[0].link: longer than 2048 characters",
+  );
+  await assert.rejects(
+    renderGraph({ version: 1, nodes: [{ id: "a", hook: "h".repeat(65) }] }),
+    (error) =>
+      error instanceof LimitError && error.message === "nodes[0].hook: longer than 64 characters",
   );
   await rejects(
     { version: 1, nodes: [{ id: "a", link: "javascript:alert(1)" }] },
@@ -524,13 +573,15 @@ test("unknown fields are reported and ignored, or rejected in strict mode", asyn
   assert.deepEqual(
     result.diagnostics.map((d) => d.message),
     [
-      'Graph data: unknown field "theme"',
-      'nodes[0]: unknown field "status"',
-      'nodes[0].colors: unknown field "glow"',
-      'edges[0]: unknown field "weight"',
+      "theme: unknown field",
+      "nodes[0].status: unknown field",
+      "nodes[0].colors.glow: unknown field",
+      "edges[0].weight: unknown field",
     ],
   );
-  await rejects(data, "", /unknown field "theme"/, { strict: true });
+  await rejects(data, "theme", /unknown field/, { strict: true });
+  // The version comes first: data of another version is not read for its fields.
+  await rejects({ version: 2, theme: "x", nodes: [] }, "version", /must be 1/, { strict: true });
   const withSchema = await renderGraph({ $schema: "./graph-data.schema.json", ...base() }, OPTIONS);
   assert.deepEqual(withSchema.diagnostics, []);
 });
@@ -561,7 +612,7 @@ test("DEFAULT_LIMITS apply to graph data", async () => {
       { version: 1, nodes: [{ id: "a" }, { id: "b" }, { id: "c" }] },
       { limits: { maxNodes: 2 } },
     ),
-    (error) => error instanceof LimitError && /More than 2 nodes/.test(error.message),
+    (error) => error instanceof LimitError && error.message === "nodes: more than 2 entries",
   );
   await assert.rejects(
     renderGraph(
@@ -573,7 +624,7 @@ test("DEFAULT_LIMITS apply to graph data", async () => {
       }),
       { limits: { maxEdges: 1 } },
     ),
-    (error) => error instanceof LimitError && /More than 1 edges/.test(error.message),
+    (error) => error instanceof LimitError && error.message === "edges: more than 1 entries",
   );
   await assert.rejects(
     renderGraph(
@@ -581,7 +632,7 @@ test("DEFAULT_LIMITS apply to graph data", async () => {
       { limits: { maxTextLength: 10 } },
     ),
     (error) =>
-      error instanceof LimitError && /^nodes\[0\]\.label: longer than 10/.test(error.message),
+      error instanceof LimitError && error.message === "nodes[0].label: longer than 10 characters",
   );
   await assert.rejects(
     renderGraph(
@@ -595,6 +646,20 @@ test("DEFAULT_LIMITS apply to graph data", async () => {
       { limits: { maxInputBytes: 100 } },
     ),
     (error) => error instanceof LimitError && /^nodes\[1\]\.label: the text/.test(error.message),
+  );
+  // Links count in the same budget as the texts.
+  await assert.rejects(
+    renderGraph(
+      {
+        version: 1,
+        nodes: [
+          { id: "a", link: `https://example.org/${"x".repeat(60)}` },
+          { id: "b", link: `https://example.org/${"y".repeat(60)}` },
+        ],
+      },
+      { limits: { maxInputBytes: 150 } },
+    ),
+    (error) => error instanceof LimitError && /^nodes\[1\]\.link: the text/.test(error.message),
   );
   await assert.rejects(
     renderGraph(base(), { limits: { maxElements: 3 } }),
@@ -662,7 +727,7 @@ test("plain objects only: class instances and inherited values are refused", asy
   assert.deepEqual(texts(result.excalidraw), ["a"]);
   assert.deepEqual(
     result.diagnostics.map((d) => d.message),
-    ['nodes[0]: unknown field "__proto__"'],
+    ["nodes[0].__proto__: unknown field"],
   );
   assert.equal(
     Object.getPrototypeOf(result.model.nodes.get("a")),
@@ -675,7 +740,10 @@ test("the JSON Schema matches the fields, shapes and heads the code accepts", as
   const schema = JSON.parse(
     await readFile(new URL("../docs/graph-data.schema.json", import.meta.url), "utf8"),
   );
+  assert.equal(schema.$id, "https://grethel-labs.github.io/excaliplant/graph-data.schema.json");
   const keys = (object) => Object.keys(object.properties).sort();
+  /** The enumeration of a property that may also be null. */
+  const names = (property) => property.enum.filter((value) => value !== null);
   assert.deepEqual(keys(schema), [...GRAPH_DATA_FIELDS.root].sort());
   assert.deepEqual(keys(schema.$defs.node), [...GRAPH_DATA_FIELDS.node].sort());
   assert.deepEqual(keys(schema.$defs.edge), [...GRAPH_DATA_FIELDS.edge].sort());
@@ -687,12 +755,47 @@ test("the JSON Schema matches the fields, shapes and heads the code accepts", as
     keys(schema.$defs.edge.properties.colors),
     [...GRAPH_DATA_FIELDS.edgeColors].sort(),
   );
-  assert.deepEqual(schema.$defs.node.properties.shape.enum, GRAPH_DATA_SHAPES);
-  assert.deepEqual(schema.$defs.edge.properties.startHead.enum, GRAPH_DATA_HEADS);
-  assert.deepEqual(schema.$defs.edge.properties.endHead.enum, GRAPH_DATA_HEADS);
+  assert.deepEqual(names(schema.$defs.node.properties.shape), GRAPH_DATA_SHAPES);
+  assert.deepEqual(names(schema.$defs.edge.properties.startHead), GRAPH_DATA_HEADS);
+  assert.deepEqual(names(schema.$defs.edge.properties.endHead), GRAPH_DATA_HEADS);
+  assert.deepEqual(schema.$defs.line.enum, ["solid", "dashed", "dotted"]);
   assert.deepEqual(schema.required, ["version", "nodes"]);
   assert.deepEqual(schema.$defs.node.required, ["id"]);
   assert.deepEqual(schema.$defs.edge.required, ["from", "to"]);
+  // null means "not given" everywhere except for the required fields.
+  const allowsNull = (property) =>
+    property.enum?.includes(null) ||
+    [].concat(property.type ?? []).includes("null") ||
+    property.anyOf?.some((alternative) => alternative.type === "null");
+  for (const [owner, required] of [
+    [schema, ["version", "nodes"]],
+    [schema.$defs.node, ["id"]],
+    [schema.$defs.edge, ["from", "to"]],
+  ]) {
+    for (const [name, property] of Object.entries(owner.properties)) {
+      if (name === "$schema") continue;
+      assert.equal(Boolean(allowsNull(property)), !required.includes(name), name);
+    }
+  }
+  // Duplicate classes are merged, so the schema must not forbid them.
+  assert.equal(JSON.stringify(schema).includes("uniqueItems"), false);
+  // The union of heads in the types matches the heads in the schema.
+  const source = await readFile(new URL("../src/diagrams/graph/data.mjs", import.meta.url), "utf8");
+  const union = /@typedef \{([^}]*)\} GraphDataHead/.exec(source)[1];
+  assert.deepEqual(
+    [...union.matchAll(/"([^"]+)"/g)].map((m) => m[1]),
+    GRAPH_DATA_HEADS,
+  );
+});
+
+test("the package exports the schema", async () => {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.exports["./graph-data.schema.json"], "./docs/graph-data.schema.json");
+  assert.ok(pkg.files.includes("docs/graph-data.schema.json"));
+  const schema = JSON.parse(
+    await readFile(new URL("../docs/graph-data.schema.json", import.meta.url), "utf8"),
+  );
+  assert.match(schema.$id, /graph-data\.schema\.json$/);
 });
 
 test("every shape and head in the format renders", async () => {
@@ -714,10 +817,245 @@ test("the example in the documentation is valid and renders without diagnostics"
   assert.deepEqual(result.diagnostics, []);
   assert.equal(result.model.nodes.size, 4);
   assert.deepEqual(
-    result.model.edges.map((e) => e.data.key),
-    ["internet->router#1", "lan"],
+    elementsOf(result.excalidraw).filter((e) => e.startsWith("edge:")),
+    ["edge:internet->router#1", "edge:lan"],
   );
   assert.match(page, /@startjson/);
+});
+
+test("groups show their description and stereotypes as written", async () => {
+  const result = await renderGraph(
+    {
+      version: 1,
+      nodes: [
+        { id: "g", group: true, description: "**d** <b>x</b>\n* item", stereotypes: ["<i>s</i>"] },
+        { id: "p", shape: "package", description: "[[u]] //e//", stereotypes: ["**k**"] },
+        { id: "c", parent: "p" },
+      ],
+    },
+    OPTIONS,
+  );
+  assert.deepEqual(result.diagnostics, []);
+  const shown = texts(result.excalidraw);
+  for (const expected of ["**d** <b>x</b>\n* item", "«<i>s</i>»", "[[u]] //e//", "«**k**»"])
+    assert.ok(shown.includes(expected), `missing ${JSON.stringify(expected)} in ${shown}`);
+});
+
+test("stereotypes named C4 and c4boundary are shown and force no fill", async () => {
+  const data = (stereotypes) => ({
+    version: 1,
+    nodes: [{ id: "a", stereotypes }, { id: "b" }],
+  });
+  const plain = await renderGraph(data([]), { theme: "default" });
+  const c4 = await renderGraph(data(["C4", "c4boundary", "c4"]), { theme: "default" });
+  assert.ok(texts(c4.excalidraw).includes("«C4» «c4boundary» «c4»"), `${texts(c4.excalidraw)}`);
+  const fill = (result) =>
+    result.excalidraw.elements.find(
+      (e) => e.type === "rectangle" && e.customData?.excaliplantElement?.id === "a",
+    ).fillStyle;
+  assert.equal(fill(c4), fill(plain));
+  // In PlantUML the same stereotype selects the C4 look and is not shown.
+  const puml = await render("@startuml\ncomponent a <<c4>>\n@enduml", OPTIONS);
+  assert.deepEqual(
+    texts(puml.excalidraw).filter((t) => /c4/i.test(t)),
+    [],
+  );
+});
+
+test("lineWidth and line set the outline of nodes, groups and edges", async () => {
+  const result = await renderGraph(
+    {
+      version: 1,
+      nodes: [
+        { id: "a", lineWidth: 4, line: "dashed" },
+        { id: "g", group: true, lineWidth: 3, line: "dotted" },
+        { id: "b" },
+      ],
+      edges: [{ from: "a", to: "b", lineWidth: 5, line: "dotted" }],
+    },
+    OPTIONS,
+  );
+  const shape = (id, type) =>
+    result.excalidraw.elements.find(
+      (e) => e.type === type && e.customData?.excaliplantElement?.id === id,
+    );
+  assert.equal(shape("a", "rectangle").strokeWidth, 4);
+  assert.equal(shape("a", "rectangle").strokeStyle, "dashed");
+  assert.equal(shape("g", "rectangle").strokeWidth, 3);
+  assert.equal(shape("g", "rectangle").strokeStyle, "dotted");
+  assert.equal(shape("a->b#1", "arrow").strokeWidth, 5);
+  assert.equal(shape("a->b#1", "arrow").strokeStyle, "dotted");
+  assert.notEqual(shape("b", "rectangle").strokeWidth, 4);
+});
+
+test("a long label line that starts with | wraps and stays literal", async () => {
+  const words = "word ".repeat(80).trim();
+  const result = await renderGraph(
+    {
+      version: 1,
+      nodes: [{ id: "a", label: `|${words}`, description: `| ${words}` }, { id: "b" }],
+      edges: [{ from: "a", to: "b", label: `|${words}` }],
+    },
+    OPTIONS,
+  );
+  assert.deepEqual(result.diagnostics, []);
+  const lines = texts(result.excalidraw).filter((t) => t.includes("word"));
+  assert.equal(lines.length, 3);
+  for (const text of lines) {
+    assert.ok(text.includes("\n"), "the line is wrapped");
+    assert.ok(text.startsWith("|"));
+    assert.equal(text.replaceAll("\n", " ").replace(/^\|\s*/, ""), words);
+  }
+});
+
+test("colours are a name, #rgb, #rrggbb, #rrggbbaa or transparent", async () => {
+  const good = ["red", "Red", "#abc", "#AABBCC", "#aabbccdd", "transparent"];
+  const result = await renderGraph(
+    {
+      version: 1,
+      nodes: good.map((fill, i) => ({ id: `n${i}`, colors: { fill, stroke: fill, text: fill } })),
+      edges: [{ from: "n0", to: "n1", colors: { stroke: "#abc" } }],
+    },
+    { ...OPTIONS, strict: true },
+  );
+  assert.deepEqual(result.diagnostics, []);
+  for (const bad of [
+    "red-ish",
+    "red/blue",
+    "none",
+    "abc",
+    "#abcd",
+    "#red",
+    "",
+    " red",
+    "rgb(1,2,3)",
+  ])
+    await rejects(
+      { version: 1, nodes: [{ id: "a", colors: { text: bad } }] },
+      "nodes[0].colors.text",
+      /colour/,
+    );
+  await rejects(
+    base({ edges: [{ from: "a", to: "b", colors: { stroke: "red-ish" } }] }),
+    "edges[0].colors.stroke",
+    /colour/,
+  );
+});
+
+test("null means not given for every optional field", async () => {
+  const empty = await renderGraph(base({ edges: [{ from: "a", to: "b" }] }), OPTIONS);
+  const result = await renderGraph(
+    {
+      version: 1,
+      title: null,
+      direction: null,
+      edges: [
+        {
+          id: null,
+          from: "a",
+          to: "b",
+          label: null,
+          fromLabel: null,
+          toLabel: null,
+          startHead: null,
+          endHead: null,
+          classes: null,
+          hook: null,
+          colors: { stroke: null },
+          line: null,
+          lineWidth: null,
+        },
+      ],
+      nodes: [
+        {
+          id: "a",
+          label: null,
+          shape: null,
+          parent: null,
+          group: null,
+          description: null,
+          stereotypes: null,
+          link: null,
+          tooltip: null,
+          classes: null,
+          hook: null,
+          colors: { fill: null, stroke: null, text: null },
+          line: null,
+          lineWidth: null,
+        },
+        { id: "b", colors: null },
+      ],
+    },
+    { ...OPTIONS, strict: true },
+  );
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(geometry(result.excalidraw), geometry(empty.excalidraw));
+});
+
+test("group: true draws an empty group, group: false on a parent is an error", async () => {
+  const result = await renderGraph(
+    { version: 1, nodes: [{ id: "g", group: true }, { id: "n" }] },
+    OPTIONS,
+  );
+  assert.ok(elementsOf(result.excalidraw).includes("group:g"));
+  assert.ok(elementsOf(result.excalidraw).includes("node:n"));
+  const parent = await renderGraph(
+    { version: 1, nodes: [{ id: "g" }, { id: "n", parent: "g" }] },
+    OPTIONS,
+  );
+  assert.ok(elementsOf(parent.excalidraw).includes("group:g"));
+  await rejects(
+    {
+      version: 1,
+      nodes: [
+        { id: "g", group: false },
+        { id: "n", parent: "g" },
+      ],
+    },
+    "nodes[0].group",
+    /must not be false/,
+  );
+  const leaf = await renderGraph({ version: 1, nodes: [{ id: "g", group: false }] }, OPTIONS);
+  assert.ok(elementsOf(leaf.excalidraw).includes("node:g"));
+});
+
+test("duplicate classes are merged", async () => {
+  const result = await renderGraph(
+    { version: 1, nodes: [{ id: "a", classes: ["x", "y", "x", "x"] }] },
+    OPTIONS,
+  );
+  assert.deepEqual(result.diagnostics, []);
+  const svg = await result.toSvg({ interactive: true, embedFont: false });
+  const classes = [...svg.matchAll(/data-excaliplant-hook-classes="([^"]*)"/g)].map((m) => m[1]);
+  assert.ok(classes.length > 0);
+  for (const value of classes) assert.deepEqual(value.split(/\s+/), ["x", "y"]);
+});
+
+test("U+FFFE and U+FFFF are removed from texts and refused in IDs and links", async () => {
+  const result = await renderGraph(
+    {
+      version: 1,
+      title: "t\uFFFEt",
+      nodes: [{ id: "a", label: "x\uFFFFy\uFFFE", description: "d\uFFFF", tooltip: "q\uFFFE" }],
+    },
+    OPTIONS,
+  );
+  assert.deepEqual(texts(result.excalidraw).sort(), ["d", "tt", "xy"]);
+  assert.equal(result.diagnostics.length, 4);
+  const png = await result.toPng();
+  assert.ok(png.length > 100);
+  await rejects({ version: 1, nodes: [{ id: "a\uFFFF" }] }, "nodes[0].id", /control/);
+  await rejects({ version: 1, nodes: [{ id: "a\uFFFE" }] }, "nodes[0].id", /control/);
+  await rejects(
+    { version: 1, nodes: [{ id: "a", link: "https://example.org/\uFFFF" }] },
+    "nodes[0].link",
+    /http, https or mailto/,
+  );
+  await rejects(
+    { version: 1, nodes: [{ id: "a", hook: "h\uFFFE" }] },
+    "nodes[0].hook",
+    /start with a letter/,
+  );
 });
 
 test("interactive SVG of graph data is escaped like any other", async () => {

@@ -257,14 +257,30 @@ test("--graph-data reports invalid JSON, invalid data and unknown fields", () =>
   const unknown = '{"version":1,"nodes":[{"id":"a","status":"ok"}]}';
   const warned = run(["--graph-data"], unknown);
   assert.equal(warned.status, 0);
-  assert.match(warned.stderr, /warning: nodes\[0\]: unknown field "status"/);
+  assert.match(warned.stderr, /warning: nodes\[0\]\.status: unknown field/);
   assert.equal(run(["--graph-data", "-q"], unknown).stderr, "");
   const strict = run(["--graph-data", "--strict"], unknown);
   assert.equal(strict.status, 1);
-  assert.match(strict.stderr, /nodes\[0\]: unknown field "status"/);
+  assert.match(strict.stderr, /nodes\[0\]\.status: unknown field/);
   const big = run(["--graph-data", "--max-input-bytes", "20"], '{"version":1,"nodes":[]}');
   assert.equal(big.status, 1);
   assert.match(big.stderr, /exceeds 20 bytes/);
+});
+
+test("--graph-data accepts a byte order mark, from a file and from stdin", () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "excaliplant-"));
+  try {
+    const data = `\uFEFF${JSON.stringify({ version: 1, nodes: [{ id: "a" }] })}\r\n`;
+    const input = path.join(dir, "bom.json");
+    writeFileSync(input, data);
+    const file = run(["--graph-data", input]);
+    assert.equal(file.status, 0, file.stderr);
+    assert.equal(JSON.parse(file.stdout).type, "excalidraw");
+    const stdin = run(["--graph-data"], data);
+    assert.equal(stdin.status, 0, stdin.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("--graph-data cannot be combined with PlantUML-only options", () => {
