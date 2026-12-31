@@ -271,6 +271,14 @@ type HookEventDetail = {
   Forwarded clicks activate the ancestor and notify its listeners. Normal link
   navigation follows the directly activated SVG link.
 
+A binding follows the [live updates](live.md) of a mounted diagram. Selection,
+hover, held buttons and focus stay with a hook as long as it exists: one with an
+ID is recognized by the ID, a class-only one by its primitives. If an update
+removes the primitive under the pointer or gives it another hook, the hovered
+hook reports `active: false`, also when the hook itself is gone. The hook that is
+under the pointer then reports `active: true`. A removed hook that was selected
+sends no click event.
+
 ```js
 import { bindHooks, onHook } from "@grethel-labs/excaliplant/hooks";
 

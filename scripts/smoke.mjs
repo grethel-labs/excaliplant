@@ -31,6 +31,9 @@ const viaBrowser = execFileSync(
   { encoding: "utf8" },
 );
 if (!(Number(viaBrowser) > 100)) throw new Error("PNG broken under --conditions=browser");
+const { diffScenes, mountDiagram } = await import("@grethel-labs/excaliplant/live");
+if (diffScenes(result, result).changed.length || typeof mountDiagram !== "function")
+  throw new Error("live entry broken");
 const doc = await renderPlantUml("@startmindmap\n* root\n** child\n@endmindmap");
 if (doc.type !== "excalidraw") throw new Error("renderPlantUml compatibility API broken");
 

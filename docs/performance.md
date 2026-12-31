@@ -66,6 +66,20 @@ diagram, another theme, a re-render after an unrelated edit, a live preview that
 cost a copy instead of an ELK run. Later phases of the benchmark run on warmer JIT code, so a small part of
 the "cache on" gain (about 10 to 15 %) is JIT, not the cache.
 
+## Live updates
+
+`mountDiagram()` compares the scenes and renders only changed elements. Measured with 500 components and 499
+connections (2999 scene elements, 9045 SVG nodes) in headless Chromium 160 on a shared server, median of 27 runs,
+without layout by ELK:
+
+| Change                                     | Script | Until painted |
+| ------------------------------------------ | ------ | ------------- |
+| `update()` with one changed label          | 7.5 ms | 20 ms         |
+| `update()` after all elements moved        | 117 ms | 138 ms        |
+| New SVG with `innerHTML` and `bindHooks()` | 38 ms  | 67 ms         |
+
+An update of everything is slower than a new SVG because it changes every node in place to keep its state.
+
 ## V8 compile cache
 
 `NODE_COMPILE_CACHE` (or `module.enableCompileCache()`) was measured on the CLI (`bin/excaliplant.mjs`,
