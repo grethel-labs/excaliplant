@@ -73,11 +73,12 @@ export function collapseGroups(model, { ids, controls }) {
   const { counts, within } = survey(model, wanted);
   /** @type {Map<GraphNode, GraphNode[]>} */
   const hidden = new Map();
+  // A group without anything to see inside stays as it is.
+  for (const g of wanted) if (!within.has(g) && counts.get(g)) hidden.set(g, []);
+  // The content of a group can come before the group in the source.
   for (const n of nodes) {
     const outer = within.get(n);
-    // A group without anything to see inside stays as it is.
-    if (!outer && wanted.has(n) && counts.get(n)) hidden.set(n, []);
-    if (outer) hidden.get(outer)?.push(n);
+    if (outer) /** @type {GraphNode[]} */ (hidden.get(outer)).push(n);
   }
 
   /** Aliases of nodes and edges that are not drawn. @type {Set<string>} */

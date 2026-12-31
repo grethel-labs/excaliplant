@@ -9,7 +9,7 @@ import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
 import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
-import { drawToggle } from "./toggle.mjs";
+import { drawToggle, isCollapsedFolder } from "./toggle.mjs";
 import { drawMarks } from "../../draw/marks.mjs";
 import { BADGE_HEIGHT, STATUS_SIZE } from "../../draw/status.mjs";
 
@@ -301,10 +301,6 @@ function placeMarks(node) {
   // A tiny node, such as a port, lets a row reach a little beyond its left edge.
   return { x: x + w - inset, y, limit: Math.min(x, x + w - 96) };
 }
-
-/** Collapsed packages are common, so marks and lines keep to the body beside their tab. @param {GraphNode} node */
-const isCollapsedFolder = (node) =>
-  !!node.data.toggle && !node.container && (node.shape === "package" || node.shape === "folder");
 
 /**
  * Resolve node style from role, colour spec and theme.

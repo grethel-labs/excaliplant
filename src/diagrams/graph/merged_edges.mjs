@@ -11,6 +11,8 @@ import { maxIdLength } from "../../core/limits.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/identity.mjs").Identity} Identity */
+/** Notes on links that a merged line shows. */
+const SHOWN_NOTES = 3;
 /**
  * Edges that become one line. `turned` holds those written from `to` to `from`.
  * @typedef {{ edges: GraphEdge[], turned: Set<GraphEdge>, from: string, to: string, arrow: "->" | "--" | "<->", note: boolean }} Bundle
@@ -147,8 +149,11 @@ function mergedEdge({ edges, turned, from, to, arrow, note }, lr) {
     const value = read(first);
     return edges.every((e) => read(e) === value) ? value : otherwise;
   };
-  const label = common((e) => e.label, null);
+  const label = common((e) => (e.data.linkNotes ? e.data.linkNotes.label : e.label), null);
   const count = `×${edges.length}`;
+  const notes = [...new Set(edges.flatMap((e) => e.data.linkNotes?.texts ?? []))];
+  const shown = notes.slice(0, SHOWN_NOTES);
+  if (notes.length > shown.length) shown.push(`(+${notes.length - shown.length})`);
   // The line runs the way that the first edge had in the source.
   const against = lr ? "left" : "up";
   const isAgainst = turned.has(first) !== (first.direction === against);
@@ -164,7 +169,9 @@ function mergedEdge({ edges, turned, from, to, arrow, note }, lr) {
     role: common((e) => e.role, "edge"),
     length: common((e) => e.length, 2),
     direction: isAgainst ? against : null,
-    label: label ? `${label}${label.includes("\n") ? "\n" : " "}${count}` : count,
+    label: [label ? `${label}${label.includes("\n") ? "\n" : " "}${count}` : count, ...shown].join(
+      "\n",
+    ),
     data: { literal: first.data.literal, ...(note && { note }) },
   });
 }

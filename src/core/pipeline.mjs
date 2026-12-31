@@ -9,7 +9,7 @@ import { stableHash32 } from "./hash.mjs";
 import { resolveLimits } from "./limits.mjs";
 import { stripComments, splitPages } from "./source.mjs";
 import { preprocess } from "./preprocess/preprocessor.mjs";
-import { applyCollapse } from "./collapse.mjs";
+import { applyCollapse, missingGroups } from "./collapse.mjs";
 import { pathColors } from "../draw/path_colors.mjs";
 import { Canvas } from "../draw/canvas.mjs";
 import { decorate } from "../draw/frame.mjs";
@@ -76,6 +76,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {import("../syntax/hooks.mjs").Status[]} statuses
  * @property {import("../syntax/hooks.mjs").Badge[]} badges
  * @property {number} pages
+ * @property {(ids: string[]) => string[]} [missingElsewhere] Those of the IDs that are no group on another page either.
  */
 
 /**
@@ -122,23 +123,6 @@ export function parseBlock(block, registry, options = {}) {
       throw new LimitError(`Line longer than ${limits.maxLineLength} characters`, { line: l.line });
   }
   const pages = raw ? [lines] : splitPages(lines);
-  const {
-    lines: page,
-    hooks,
-    tooltips,
-    statuses,
-    badges,
-  } = extractInteractions(
-    pages[Math.min(Math.max(0, options.page ?? 0), pages.length - 1)],
-    diagnostics,
-    { raw, maxTextLength: limits.maxTextLength },
-  );
-  const module = options.kind ? registry.get(options.kind) : registry.resolve(block.type, page);
-  if (!module)
-    throw new ParseError(`Unknown diagram kind ${options.kind ?? block.type}`, {
-      code: "UNSUPPORTED_DIAGRAM",
-    });
-
   const ctx = createContext(options, {
     diagnostics,
     limits,
@@ -146,10 +130,39 @@ export function parseBlock(block, registry, options = {}) {
     start: block.type,
     ppTheme,
   });
+  /** @param {import("./source.mjs").SourceLine[]} source @param {import("./registry.mjs").ModuleContext} context */
+  const parsePage = (source, context) => {
+    const { lines: page, ...interactions } = extractInteractions(source, context.diagnostics, {
+      raw,
+      maxTextLength: limits.maxTextLength,
+    });
+    const module = options.kind ? registry.get(options.kind) : registry.resolve(block.type, page);
+    if (!module)
+      throw new ParseError(`Unknown diagram kind ${options.kind ?? block.type}`, {
+        code: "UNSUPPORTED_DIAGRAM",
+      });
+    return { module, model: module.parse(page, context), ...interactions };
+  };
 
-  const model = module.parse(page, ctx);
-  applySkin(ctx.theme, model.meta.skin);
-  return { module, model, ctx, hooks, tooltips, statuses, badges, pages: pages.length };
+  const index = Math.min(Math.max(0, options.page ?? 0), pages.length - 1);
+  const parsed = parsePage(pages[index], ctx);
+  applySkin(ctx.theme, parsed.model.meta.skin);
+  return {
+    ...parsed,
+    ctx,
+    pages: pages.length,
+    /** The other pages of the block, without diagnostics. */
+    *otherPages() {
+      for (const [i, source] of pages.entries()) {
+        if (i === index) continue;
+        try {
+          yield parsePage(source, { ...ctx, diagnostics: new Diagnostics() });
+        } catch {
+          // Who renders that page gets the error.
+        }
+      }
+    },
+  };
 }
 
 /**
@@ -201,6 +214,35 @@ function createContext(options, { diagnostics, limits, pragmas, start, ppTheme }
   };
 }
 
+/**
+ * For rendering several blocks with the same options: which of the IDs in
+ * `collapsed` are a group on no page of any block. The blocks are parsed once,
+ * and only if somebody asks.
+ * @param {import("./source.mjs").SourceBlock[]} blocks
+ * @param {import("./registry.mjs").DiagramRegistry} registry
+ * @param {RenderOptions} options
+ * @returns {(ids: Iterable<string>) => string[]}
+ */
+export function groupsInBlocks(blocks, registry, options) {
+  /** @type {Set<string> | undefined} */
+  let missing;
+  function* pages() {
+    for (const block of blocks) {
+      try {
+        const first = parseBlock(block, registry, { ...options, strict: false, page: 0 });
+        yield first;
+        yield* first.otherPages();
+      } catch {
+        // Rendering the block gives the error.
+      }
+    }
+  }
+  return (ids) => {
+    missing ??= new Set(missingGroups(options.collapsed ?? [], pages()));
+    return [...ids].filter((id) => missing?.has(id));
+  };
+}
+
 /** @param {RenderOptions} options */
 function checkAspectRatio({ aspectRatio }) {
   if (aspectRatio !== undefined && (!Number.isFinite(aspectRatio) || aspectRatio <= 0)) {
@@ -214,11 +256,15 @@ function checkAspectRatio({ aspectRatio }) {
  * @param {import("./registry.mjs").DiagramRegistry} registry
  * @param {RenderOptions} [options]
  * @param {number} [index] Block index (part of the seed).
+ * @param {ReturnType<typeof groupsInBlocks>} [missingEverywhere] When it is one of several blocks.
  * @returns {Promise<BlockOutput>}
  */
-export async function renderBlock(block, registry, options = {}, index = 0) {
+export async function renderBlock(block, registry, options = {}, index = 0, missingEverywhere) {
   checkAspectRatio(options);
-  return renderParsed(parseBlock(block, registry, options), options, index);
+  const { otherPages, ...parsed } = parseBlock(block, registry, options);
+  const missingElsewhere =
+    missingEverywhere ?? ((/** @type {string[]} */ ids) => missingGroups(ids, otherPages()));
+  return renderParsed({ ...parsed, missingElsewhere }, options, index);
 }
 
 /**

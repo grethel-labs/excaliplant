@@ -6,6 +6,7 @@
  */
 
 import { LINE_HEIGHT, textWidth } from "../../layout/measure.mjs";
+import { folderTab } from "../../draw/shapes.mjs";
 import { roleStyle } from "../../draw/theme.mjs";
 import { literalCreole, parseCreole, plainText } from "../../syntax/creole.mjs";
 
@@ -123,6 +124,17 @@ export function drawToggle(canvas, node) {
     : { kind: /** @type {const} */ ("count"), alt: `Collapsed, ${hidden} hidden` };
   canvas.withPart(control ? "toggle" : "count", () => canvas.markPart(mark, paint));
 }
+
+/**
+ * Whether a node is a collapsed package or folder. These are common, so marks and
+ * lines keep to the body below and beside their tab.
+ * @param {GraphNode} node
+ */
+export const isCollapsedFolder = (node) =>
+  !!node.data.toggle && !node.container && (node.shape === "package" || node.shape === "folder");
+
+/** Height of the tab of a collapsed package or folder, else 0. @param {GraphNode} node */
+export const tabHeight = (node) => (isCollapsedFolder(node) ? folderTab(node.width).height : 0);
 
 /** The title of a group in one line. @param {GraphNode} node */
 function titleOf(node) {

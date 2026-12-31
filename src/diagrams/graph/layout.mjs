@@ -14,10 +14,11 @@ import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
 import { readLayout } from "../../model/layout_snapshot.mjs";
-import { withToggle } from "./toggle.mjs";
+import { tabHeight, withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
+/** @typedef {import("../../model/graph.mjs").GraphEdge} GraphEdge */
 /** @typedef {import("../../model/graph.mjs").GraphNode} GraphNode */
 /** @typedef {import("../../layout/measure.mjs").RichLayout} RichLayout */
 
@@ -539,6 +540,19 @@ async function elkLayout(model, options, runtime) {
         })),
       };
     }
+    const tab = lr ? tabHeight(n) : 0;
+    if (tab)
+      // ELK spreads the lines over the whole side, but only the body is there.
+      return {
+        id: n.id,
+        width: n.width,
+        height: n.height - tab,
+        labels: [{ id: `${n.id}_tab`, text: "", width: n.width, height: tab }],
+        layoutOptions: {
+          "elk.nodeLabels.placement": "OUTSIDE V_TOP H_LEFT",
+          "elk.spacing.labelNode": "0",
+        },
+      };
     return { id: n.id, width: n.width, height: n.height };
   };
 
@@ -648,10 +662,11 @@ function applyElkLayout(model, result) {
       abs.set(c.id, { x, y });
       const node = model.nodes.get(c.id);
       if (node) {
+        const tab = model.direction === "LR" ? tabHeight(node) : 0;
         node.x = x;
-        node.y = y;
+        node.y = y - tab;
         node.width = c.width ?? node.width;
-        node.height = c.height ?? node.height;
+        node.height = c.height === undefined ? node.height : c.height + tab;
       }
       walk(c, x, y);
     }
@@ -689,5 +704,24 @@ function applyElkLayout(model, result) {
     }
   };
   nested(result);
+  if (model.direction === "LR") for (const e of model.edges) endAtOutline(e, model);
   tidyRoutes(model);
+}
+
+/**
+ * ELK got a collapsed folder without its tab. Like at every node, a line from
+ * above ends at the box around all of it.
+ * @param {GraphEdge} edge
+ * @param {GraphModel} model
+ */
+function endAtOutline({ points, from, to }, model) {
+  if (points.length < 2) return;
+  for (const [id, end, next] of /** @type {const} */ ([
+    [from, points[0], points[1]],
+    [to, points[points.length - 1], points[points.length - 2]],
+  ])) {
+    const node = model.nodes.get(id);
+    const tab = node ? tabHeight(node) : 0;
+    if (tab && next[0] === end[0] && next[1] < end[1]) end[1] -= tab;
+  }
 }

@@ -28,22 +28,22 @@ const SHOWN_IDS = 3;
  */
 export function applyCollapse(parsed, options) {
   const { module, model, ctx, hooks, tooltips, statuses, badges } = parsed;
+  const { missingElsewhere = (/** @type {string[]} */ missing) => missing } = parsed;
   /** @type {ReturnType<typeof applyCollapse>} */
   const unchanged = { hooks, tooltips, statuses, badges, drawnTargets: (items) => items };
   const ids = readIds(options.collapsed, ctx);
   const controls = options.collapsible === true;
   if (!module.collapse) {
-    if (ids.size) ctx.diagnostics.warn(`collapsed has no effect on ${module.kind} diagrams`);
+    // The list can be meant for another page.
+    if (ids.size && missingElsewhere([...ids]).length === ids.size)
+      ctx.diagnostics.warn(`collapsed has no effect on ${module.kind} diagrams`);
     return unchanged;
   }
   if (!ids.size && !controls) return unchanged;
 
-  const {
-    unknown,
-    isHidden,
-    isGoneId,
-    statuses: shown,
-  } = module.collapse(model, { ids, controls });
+  const collapsed = module.collapse(model, { ids, controls });
+  const { isHidden, isGoneId, statuses: shown } = collapsed;
+  const unknown = collapsed.unknown.length ? missingElsewhere(collapsed.unknown) : [];
   if (unknown.length) {
     const names = unknown.slice(0, SHOWN_IDS).map(preview).join(", ");
     const more = unknown.length > SHOWN_IDS ? ` and ${unknown.length - SHOWN_IDS} more` : "";
@@ -65,6 +65,21 @@ export function applyCollapse(parsed, options) {
           !isGoneId(target.slice(prefix.length)),
       ),
   };
+}
+
+/**
+ * @param {Iterable<string>} ids
+ * @param {Iterable<{ module: ParsedBlock["module"], model: any }>} pages Parsed for this purpose: the models are changed.
+ * @returns {string[]} The IDs that are a group on none of the pages.
+ */
+export function missingGroups(ids, pages) {
+  let missing = [...ids];
+  for (const { module, model } of pages) {
+    if (module.collapse)
+      missing = module.collapse(model, { ids: new Set(missing), controls: false }).unknown;
+    if (!missing.length) break;
+  }
+  return missing;
 }
 
 /**

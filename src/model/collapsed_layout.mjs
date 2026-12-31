@@ -150,10 +150,6 @@ class Folding {
         if (edge && element && item.from === element.from && item.to === element.to) {
           /** @type {any} */ (edges)[key] = item;
           ends.set(edge.id, { from: boxOf(from), to: boxOf(to) });
-          // A line of the source to a group that is still collapsed belongs to the size that the
-          // group had before.
-          const real = this.model.collapsed?.ends.get(edge.id);
-          if (real?.from !== edge.from || real.to !== edge.to) continue;
         }
         this.waiting.push([key, item, from, to]);
       }

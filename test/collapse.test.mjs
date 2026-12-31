@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { render, renderGraph } from "../src/index.mjs";
+import { render, renderAll, renderGraph } from "../src/index.mjs";
 import { STATUS_SEVERITY } from "../src/diagrams/graph/collapse.mjs";
 import { STATUS_STATES } from "../src/draw/status.mjs";
 import { edit, problemsOf, randomDiagram, sourceOf } from "./graph_geometry.mjs";
@@ -645,4 +645,253 @@ test("the control changes the size of titles and nothing else without the option
       assert.ok(a2 <= x1 || a1 >= x2 || b2 <= y1 || b1 >= y2, `${id} ${el.text}`);
     }
   }
+});
+
+const CHILD_FIRST = {
+  component: [
+    "component",
+    ["B --> C", "A --> B", "package G {", "component A", "component B", "}"],
+    ["C", "G"],
+  ],
+  class: ["class", ["A --> C", "B --> C", "package G {", "class A", "class B", "}"], ["C", "G"]],
+  state: ["state", ["A --> C", "state G {", "state A", "state B", "A --> B", "}"], ["C", "G"]],
+  nested: [
+    "component",
+    [
+      "A --> C",
+      "B --> A",
+      "package G {",
+      "component A",
+      "package H {",
+      "component B",
+      "}",
+      "}",
+      "H --> C",
+    ],
+    ["C", "G"],
+  ],
+};
+for (const [name, [kind, lines, visible]] of Object.entries(CHILD_FIRST)) {
+  test(`what stands before its group in the source is hidden with it: ${name}`, async () => {
+    const options = { kind, collapsible: true, seed: 1, strict: true };
+    const open = await render(wrap(lines), options);
+    for (const collapsed of [["G"], ["G", "H"]].slice(0, name === "nested" ? 2 : 1)) {
+      for (const previousLayout of [undefined, stored(open.layout)]) {
+        const result = await render(wrap(lines), { ...options, collapsed, previousLayout });
+        assert.deepEqual(messages(result), []);
+        assert.deepEqual(ids(result.layout.nodes), visible);
+        assert.deepEqual(result.layout.groups, {});
+        assert.equal(infoOf(result, "G").hidden, name === "nested" ? 3 : 2);
+      }
+    }
+  });
+}
+
+test("what stands before its group in graph data is hidden with it", async () => {
+  const data = {
+    version: 1,
+    nodes: [
+      { id: "disk", parent: "rack" },
+      { id: "router", parent: "office" },
+      { id: "nas", parent: "office" },
+      { id: "rack", parent: "office" },
+      { id: "office" },
+      { id: "net" },
+    ],
+    edges: [
+      { from: "net", to: "router" },
+      { from: "disk", to: "net" },
+    ],
+  };
+  const draw = (collapsed) => renderGraph(data, { collapsed, collapsible: true, strict: true });
+  const outer = await draw(["office"]);
+  assert.deepEqual(ids(outer.layout.nodes), ["net", "office"]);
+  assert.equal(infoOf(outer, "office").hidden, 4);
+  const inner = await draw(["rack"]);
+  assert.deepEqual(ids(inner.layout.nodes), ["nas", "net", "rack", "router"]);
+  assert.deepEqual(ids((await draw(["rack", "office"])).layout.nodes), ["net", "office"]);
+});
+
+test("the order of the source does not matter for what is hidden", async () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const d = randomDiagram(seed);
+    if (!d.groups.length) continue;
+    const nodes = [
+      ...d.groups.map((g) => ({ id: g.id, parent: g.parent, group: true })),
+      ...d.nodes.map((n) => ({ id: n.id, parent: n.parent })),
+    ];
+    for (let i = nodes.length - 1; i > 0; i--) {
+      const other = d.r.int(0, i);
+      [nodes[i], nodes[other]] = [nodes[other], nodes[i]];
+    }
+    const data = {
+      version: 1,
+      direction: d.lr ? "LR" : "TB",
+      nodes,
+      edges: d.edges.map(({ from, to }) => ({ from, to })),
+    };
+    const parentOf = new Map(nodes.map((n) => [n.id, n.parent]));
+    const collapsed = new Set();
+    const options = { collapsible: true, seed: 1, strict: true };
+    let last = await renderGraph(data, options);
+    const known = problemsOf(last.layout).length;
+    for (let step = 0; step < 5; step++) {
+      const { id } = d.r.pick(d.groups);
+      if (!collapsed.delete(id)) collapsed.add(id);
+      last = await renderGraph(data, {
+        ...options,
+        collapsed: [...collapsed],
+        previousLayout: step % 2 ? undefined : stored(last.layout),
+      });
+      assert.deepEqual(messages(last), [], `${seed} ${step}`);
+      const isShown = ({ parent }) => {
+        for (let p = parent; p; p = parentOf.get(p)) if (collapsed.has(p)) return false;
+        return true;
+      };
+      const drawn = [...ids(last.layout.nodes), ...ids(last.layout.groups)].sort();
+      const wanted = nodes.filter(isShown).map((n) => n.id);
+      assert.deepEqual(drawn, wanted.sort(), `${seed} ${step}`);
+      const now = problemsOf(last.layout);
+      assert.ok(now.length <= known, `${seed} ${step} ${now}`);
+    }
+  }
+});
+
+test("lines and marks keep to the body of a collapsed package", async () => {
+  const TAB = 12;
+  for (const direction of ["LR", "TB"]) {
+    for (const shape of ["package", "folder"]) {
+      for (let count = 1; count <= 8; count++) {
+        const other = Array.from({ length: count }, (_, i) => `n${i}`);
+        const data = {
+          version: 1,
+          direction,
+          nodes: [
+            { id: "g", shape, label: "A longer title" },
+            { id: "a", parent: "g", status: { state: "error" } },
+            ...other.map((id) => ({ id })),
+          ],
+          // Both ways, so that lines arrive on two sides.
+          edges: other.map((id, i) => (i % 3 ? { from: "a", to: id } : { from: id, to: "a" })),
+        };
+        const options = { collapsed: ["g"], seed: 1, strict: true };
+        const open = await renderGraph(data, { seed: 1 });
+        for (const previousLayout of [undefined, stored(open.layout)]) {
+          const result = await renderGraph(data, { ...options, previousLayout });
+          const about = `${direction} ${shape} ${count} ${!!previousLayout}`;
+          const { x, y } = result.excalidraw.elements
+            .filter((el) => infoOf(result, "g") && el.customData?.excaliplantElement?.id === "g")
+            .find((el) => el.type === "rectangle" && el.width > 60);
+          const body = result.layout.nodes.g;
+          const top = y;
+          const right = x + body.width;
+          for (const el of result.excalidraw.elements) {
+            const info = el.customData?.excaliplantElement;
+            if (info?.kind !== "edge" || el.type !== "arrow") continue;
+            const [px, py] = el.points.at(info.to === "g" ? -1 : 0);
+            const [ex, ey] = [el.x + px, el.y + py];
+            if (Math.abs(ex - right) < 0.5)
+              assert.ok(ey >= top + 2, `${about}: beside the tab ${ey - top}`);
+            else if (ex > x + 62)
+              assert.ok(ey >= top - 0.5, `${about}: above the body ${ey - top}`);
+          }
+          const mark = elementsOf(result, "g").find(
+            (el) => el.customData.excaliplantMark?.kind === "status",
+          );
+          const middle = mark.y + mark.height / 2;
+          assert.ok(Math.abs(middle - top) < 1, `${about}: status ${middle - top} of ${TAB}`);
+        }
+      }
+    }
+  }
+});
+
+test("lines from a collapsed package to itself keep to its outline", async () => {
+  for (const direction of ["LR", "TB"]) {
+    for (let count = 1; count <= 3; count++) {
+      const data = {
+        version: 1,
+        direction,
+        nodes: [
+          { id: "g", shape: "package", label: "Title" },
+          { id: "a", parent: "g" },
+        ],
+        edges: Array.from({ length: count }, () => ({ from: "g", to: "g" })),
+      };
+      const open = await renderGraph(data, { seed: 1 });
+      for (const previousLayout of [undefined, stored(open.layout)]) {
+        const { layout } = await renderGraph(data, { collapsed: ["g"], seed: 1, previousLayout });
+        const { x, y, width, height } = layout.nodes.g;
+        for (const { points } of Object.values(layout.edges)) {
+          for (const [px, py] of [points[0], points.at(-1)]) {
+            const about = `${direction} ${count} ${!!previousLayout} ${px - x} ${py - y}`;
+            const isAt = (a, b) => Math.abs(a - b) < 0.1;
+            assert.ok(
+              [x, x + width].some((e) => isAt(e, px)) || [y, y + height].some((e) => isAt(e, py)),
+              about,
+            );
+            if (previousLayout && isAt(px, x + width)) assert.ok(py >= y + 14, about);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("a merged line shows the notes on its links", async () => {
+  const lines = (...notes) => [
+    "package G {\ncomponent A\ncomponent B\ncomponent C\ncomponent D\ncomponent E\n}",
+    "component X",
+    ...["A", "B", "C", "D", "E"].flatMap((id, i) => [
+      `X --> ${id} : uses`,
+      ...(notes[i] ? [`note on link : ${notes[i]}`] : []),
+    ]),
+  ];
+  const textOf = async (...notes) => {
+    const result = await render(wrap(lines(...notes)), { collapsed: ["G"], strict: true });
+    assert.deepEqual(messages(result), []);
+    return textsOf(result, "X->G#merged").join("\n");
+  };
+  assert.equal(await textOf(), "uses ×5");
+  assert.equal(await textOf("slow", null, "slow", "over VPN"), "uses ×5\nslow\nover VPN");
+  assert.equal(await textOf("1", "2", "3", "4", "5"), "uses ×5\n1\n2\n3\n(+2)");
+});
+
+test("a group on another page or in another block is no unknown group", async () => {
+  const pages = wrap(
+    "package A {\ncomponent a\n}",
+    "newpage",
+    "package B {\ncomponent b\n}",
+    "newpage",
+    "Alice -> Bob : hi",
+  );
+  const collapsed = ["A", "B"];
+  for (const page of [0, 1, 2]) {
+    const result = await render(pages, { page, collapsed, strict: true });
+    assert.equal(result.pages, 3);
+    assert.deepEqual(messages(result), [], `${page}`);
+    const [all] = await renderAll(pages, { page, collapsed });
+    assert.deepEqual(messages(all), [], `${page}`);
+    if (page < 2) assert.equal(infoOf(result, collapsed[page]).hidden, 1);
+    const missing = await render(pages, { page, collapsed: ["A", "nope"] });
+    const wanted = page < 2 ? ['collapsed names no group of this diagram: "nope"'] : [];
+    assert.deepEqual(messages(missing), wanted);
+  }
+  assert.deepEqual(messages(await render(pages, { page: 2, collapsed: ["nope"] })), [
+    "collapsed has no effect on sequence diagrams",
+  ]);
+  const blocks = [
+    wrap("package A {\ncomponent a\n}"),
+    wrap("package B {\ncomponent b\n}"),
+    pages.replaceAll("package A", "package C"),
+  ].join("\n");
+  const all = await renderAll(blocks, { collapsed: ["A", "B", "C", "nope"] });
+  for (const result of all)
+    assert.deepEqual(messages(result), ['collapsed names no group of this diagram: "nope"']);
+  // A page that cannot be read says nothing about the one that is shown.
+  const broken = wrap("package A {\ncomponent a\n}", "newpage", "@hook nonsense", "package B {");
+  assert.equal(
+    messages(await render(broken, { collapsed: ["A", "B"], strict: true })).length <= 1,
+    true,
+  );
 });
