@@ -172,6 +172,6 @@ function mergedEdge({ edges, turned, from, to, arrow, note }, lr) {
     label: [label ? `${label}${label.includes("\n") ? "\n" : " "}${count}` : count, ...shown].join(
       "\n",
     ),
-    data: { literal: first.data.literal, ...(note && { note }) },
+    data: { literal: first.data.literal, ...(note && { note }), parts: edges },
   });
 }

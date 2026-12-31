@@ -119,9 +119,10 @@ the group is in `collapsed`.
 A collapsed group without a status of its own shows the worst one inside. The
 order is `error`, `warning`, `unknown`, `busy`, `off`, `ok`. The text of the status
 names the element: `NAS: disk full (+2)` means that two more are in the same
-state. A status of the group itself always wins. A host that changes statuses with
-[`setStatus()`](status.md#change-a-status-in-the-browser) sets the one of a
-collapsed group itself.
+state. A status of the group itself always wins. Statuses that a host sets with
+[`setStatus()`](status.md#statuses-in-collapsed-groups) on hidden elements count
+in the same way, and a [highlighted path](path.md#collapsed-groups) leads through
+the group.
 
 ## Layout
 

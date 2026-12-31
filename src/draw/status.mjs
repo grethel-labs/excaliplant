@@ -22,6 +22,13 @@ export const STATUS_STATES = Object.freeze(
   /** @type {readonly StatusState[]} */ (["ok", "warning", "error", "busy", "off", "unknown"]),
 );
 
+/**
+ * Severity of the statuses, worst first. A collapsed group without a status of
+ * its own shows the first of these that something inside has.
+ * @type {readonly StatusState[]}
+ */
+export const STATUS_SEVERITY = Object.freeze(["error", "warning", "unknown", "busy", "off", "ok"]);
+
 /** Most badges on one node or group. */
 export const MAX_BADGES = 4;
 /** Longest badge text in characters. */
@@ -213,3 +220,37 @@ export function statusAlt({ state, text }) {
  * @property {{ x: number, y: number, w: number, h: number }[]} [taken] Boxes of marks already drawn. Marks drawn here are added to it.
  * @property {boolean} [spill] Continue to the right of the symbol instead of in a row above. For groups, whose titles lie above them.
  */
+
+/**
+ * The worst status in a list, with a text that names who has it: `NAS: disk
+ * full (+2)` when two more have the same. Of several, the first counts.
+ * @template {{ status?: { state: StatusState, text?: string | null } | null }} T
+ * @param {readonly T[]} items
+ * @param {(item: T) => string} nameOf In one line.
+ * @returns {{ state: StatusState, text: string, item: T } | null}
+ */
+export function worstStatus(items, nameOf) {
+  let worst = STATUS_SEVERITY.length;
+  let count = 0;
+  /** @type {T | null} */
+  let first = null;
+  for (const item of items) {
+    if (!item.status) continue;
+    const rank = STATUS_SEVERITY.indexOf(item.status.state);
+    if (rank < worst) [worst, count, first] = [rank, 1, item];
+    else if (rank === worst) count++;
+  }
+  if (!first) return null;
+  const more = count > 1 ? ` (+${count - 1})` : "";
+  const name = nameOf(first);
+  const about = oneLine(first.status?.text ?? "");
+  const text = shorten(about ? `${name}: ${about}` : name, MAX_STATUS_TEXT - more.length) + more;
+  return { state: STATUS_SEVERITY[worst], text, item: first };
+}
+
+/** @param {string} text */
+export const oneLine = (text) => text.replace(/\s+/g, " ").trim();
+
+/** @param {string} text @param {number} length */
+export const shorten = (text, length) =>
+  text.length <= length ? text : `${text.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "")}…`;

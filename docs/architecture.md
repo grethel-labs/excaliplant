@@ -82,7 +82,8 @@ see an ordinary graph. `src/core/collapse.mjs` checks the option and leaves out
 hooks, tooltips, statuses and badges of hidden elements.
 `src/diagrams/graph/collapse.mjs` gives every element its ID first and then takes
 the content out of the model, and `merged_edges.mjs` leads the edges to the
-collapsed group. `src/model/collapsed_layout.mjs` moves the arrangement of the
+collapsed group. `src/diagrams/graph/content.mjs` names what is hidden for the browser
+modules. `src/model/collapsed_layout.mjs` moves the arrangement of the
 content into and out of the layout snapshot.
 
 ## Canvas and themes

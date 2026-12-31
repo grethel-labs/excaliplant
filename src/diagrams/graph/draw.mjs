@@ -10,6 +10,7 @@ import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { tabWidth } from "./route.mjs";
 import { drawToggle, isCollapsedFolder } from "./toggle.mjs";
+import { collapsedContent } from "./content.mjs";
 import { drawMarks } from "../../draw/marks.mjs";
 import { BADGE_HEIGHT, STATUS_SIZE } from "../../draw/status.mjs";
 
@@ -80,6 +81,7 @@ export function drawGraph(model, canvas) {
 
   /** @type {ContainerHeader[]} */
   const headers = [];
+  const content = collapsedContent(model, identities, canvas.liveStatus);
   /** @param {GraphNode} node @param {() => string | null | void} draw */
   const drawPartsOf = (node, draw) => {
     const { element, token } = identities.nodes.get(node.id);
@@ -101,6 +103,7 @@ export function drawGraph(model, canvas) {
       fixed: node.data.pinned === true,
       hidden: node.data.hiddenPositions,
     });
+    canvas.markContent(first, content.groups.get(node.id));
   }
   // Edge label backdrops take the colour of the innermost container below them.
   const containers = nodes.filter((n) => n.container).sort((a, b) => b.depth - a.depth);
@@ -119,6 +122,7 @@ export function drawGraph(model, canvas) {
   };
   for (const v of visible) {
     const { element, token } = identities.edges.get(v.edge.id);
+    const start = canvas.elements.length;
     canvas.withElement(
       element,
       () =>
@@ -127,6 +131,7 @@ export function drawGraph(model, canvas) {
         ),
       token,
     );
+    canvas.markContent(canvas.elements[start], content.edges.get(v.edge.id));
   }
   // Container titles last: placed where lines cross least, drawn above the lines.
   for (const { node, draw } of headers)

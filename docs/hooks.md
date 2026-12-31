@@ -230,6 +230,17 @@ In graph diagrams the first primitive of each node and group also has
 `data-excaliplant-parent` with the ID of that group. The scene has them in
 `customData.excaliplantPosition`. [Moving elements](drag.md) uses them.
 
+The first primitive of a collapsed group, and of each line that ends at one
+instead of a hidden element, names what it stands for in
+`customData.excaliplantContent` and as JSON in `data-excaliplant-content`:
+`{ own?, nodes?: [[id, name, state, text], …], edges?: [[id, from, to, at], …] }`.
+`at` is the place of the edge among all edges of the expanded diagram, from 0.
+Every hidden element appears once, so the size follows that of the source. Names,
+statuses and `own`, which says that the group has a status itself, need
+`liveStatus: true`. Values at the end of a node that are `null` are left out, and
+a name that equals the ID is `null`. [Statuses](status.md#statuses-in-collapsed-groups)
+and [paths](path.md#collapsed-groups) use it.
+
 An ID with characters that XML cannot represent gives no attributes.
 
 ## Browser API

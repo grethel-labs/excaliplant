@@ -4,6 +4,7 @@
  * @module draw/canvas
  */
 
+import { packContent } from "./content.mjs";
 import { THEMES, themeColor } from "./theme.mjs";
 import { boundedToken, idSegment, seededRandom, stableHash32 } from "../core/hash.mjs";
 import { LimitError } from "../core/errors.mjs";
@@ -290,6 +291,19 @@ export class Canvas {
         ...(hidden && { hidden }),
       },
     };
+  }
+
+  /**
+   * Remember what a collapsed group hides, or which edges a merged line stands
+   * for. Stored on one primitive.
+   * @param {any} element A primitive of the group or line.
+   * @param {Partial<import("./content.mjs").Content> | undefined} content
+   */
+  markContent(element, content) {
+    if (!element || !content) return;
+    const excaliplantContent = packContent(content);
+    this.#spendMetadata(JSON.stringify(excaliplantContent).length);
+    element.customData = { ...element.customData, excaliplantContent };
   }
 
   /** @param {number} length */
