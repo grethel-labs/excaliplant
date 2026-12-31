@@ -90,7 +90,7 @@ const num = (n) => (Number.isFinite(n) ? Math.round(n * 100) / 100 : 0);
  */
 export function planSvg(doc, options = {}) {
   const padding = Math.max(0, Math.min(1000, options.padding ?? 24));
-  const elements = (doc.elements ?? []).filter((e) => !e.isDeleted);
+  const elements = (doc.elements ?? []).filter((e) => !e.isDeleted).map(withSafeNumbers);
   /** @type {Map<any, HookVariants> | null} */
   const hooks = options.interactive === true ? new Map() : null;
   if (hooks) {
@@ -149,6 +149,57 @@ export function wrapSvg({ width: w, height: h, background, transform }, body, op
 export function excalidrawToSvg(doc, options = {}) {
   const plan = planSvg(doc, options);
   return wrapSvg(plan, plan.elements.map(plan.renderElement).join(""), options);
+}
+
+/** Largest distance from the origin in an imported document. */
+const MAX_COORDINATE = 1_000_000;
+/** Most hachure lines across a shape. Larger shapes get a wider gap. */
+const MAX_HACHURE_LINES = 10_000;
+
+/**
+ * Accepted range and replacement for the numbers of an element.
+ * @type {readonly (readonly [string, number, number, number])[]}
+ */
+const NUMBER_FIELDS = [
+  ["x", -MAX_COORDINATE, MAX_COORDINATE, 0],
+  ["y", -MAX_COORDINATE, MAX_COORDINATE, 0],
+  ["width", -MAX_COORDINATE, MAX_COORDINATE, 0],
+  ["height", -MAX_COORDINATE, MAX_COORDINATE, 0],
+  ["opacity", 0, 100, 100],
+  ["seed", 0, 2 ** 32, 1],
+  ["roughness", 0, 10, 1],
+  ["strokeWidth", 0.1, 1000, 1],
+  ["fontSize", 0.1, 10_000, 20],
+  ["lineHeight", 0.1, 100, 1.25],
+];
+
+/** @param {unknown} v @param {number} min @param {number} max @param {number} fallback */
+function safeNumber(v, min, max, fallback) {
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+}
+
+/**
+ * Replace values that are not usable numbers. The renderer also accepts imported
+ * documents, and RoughJS neither checks types nor bounds its work.
+ * @param {any} el
+ * @returns {any} The same object when nothing had to change.
+ */
+function withSafeNumbers(el) {
+  /** @type {Record<string, unknown>} */
+  const fixed = {};
+  for (const [key, min, max, fallback] of NUMBER_FIELDS) {
+    if (el[key] === undefined && key === "lineHeight") continue;
+    const value = safeNumber(el[key], min, max, fallback);
+    if (!Object.is(value, el[key])) fixed[key] = value;
+  }
+  if (el.type === "line" || el.type === "arrow") {
+    const points = Array.isArray(el.points) ? el.points : [];
+    const at = (/** @type {unknown} */ p, /** @type {number} */ i) =>
+      safeNumber(Array.isArray(p) ? p[i] : 0, -MAX_COORDINATE, MAX_COORDINATE, 0);
+    if (points !== el.points || points.some((p) => at(p, 0) !== p?.[0] || at(p, 1) !== p?.[1]))
+      fixed.points = points.map((p) => [at(p, 0), at(p, 1)]);
+  } else if (el.points !== undefined && el.points !== null) fixed.points = null;
+  return Object.keys(fixed).length ? { ...el, ...fixed } : el;
 }
 
 /**
@@ -398,6 +449,9 @@ function renderBody(el, bg) {
  */
 function roughOptions(el, filled) {
   const sw = el.strokeWidth;
+  let extent = Math.max(Math.abs(el.width), Math.abs(el.height));
+  for (const [x, y] of filled ? (el.points ?? []) : [])
+    extent = Math.max(extent, 2 * Math.abs(x), 2 * Math.abs(y));
   /** @type {any} */
   const o = {
     seed: (el.seed >>> 0) % 2147483647 || 1,
@@ -407,7 +461,7 @@ function roughOptions(el, filled) {
     disableMultiStroke: el.strokeStyle !== "solid",
     preserveVertices: el.roughness < 2,
     fillWeight: sw / 2,
-    hachureGap: sw * 4,
+    hachureGap: Math.max(sw * 4, extent / MAX_HACHURE_LINES),
   };
   if (el.strokeStyle === "dashed") o.strokeLineDash = [8, 8 + sw];
   if (el.strokeStyle === "dotted") o.strokeLineDash = [1.5, 6 + sw];
@@ -471,7 +525,8 @@ function shape(el, kind) {
 }
 
 /**
- * Serialise a roughjs drawable into SVG paths.
+ * Serialise a roughjs drawable into SVG paths. RoughJS passes text in the
+ * numbers of an imported document through to its output, so it is escaped.
  * @param {any} d
  */
 function drawable(d) {
@@ -482,9 +537,9 @@ function drawable(d) {
       const fill = p.fill && p.fill !== "none" ? p.fill : "none";
       const dash =
         d.options.strokeLineDash && stroke !== "none" && fill === "none"
-          ? ` stroke-dasharray="${d.options.strokeLineDash.join(" ")}"`
+          ? ` stroke-dasharray="${escapeXml(d.options.strokeLineDash.join(" "))}"`
           : "";
-      return `<path d="${p.d}" stroke="${stroke}" stroke-width="${num(p.strokeWidth)}" fill="${fill}"${dash} stroke-linecap="round" stroke-linejoin="round"/>`;
+      return `<path d="${escapeXml(p.d)}" stroke="${stroke}" stroke-width="${num(p.strokeWidth)}" fill="${fill}"${dash} stroke-linecap="round" stroke-linejoin="round"/>`;
     })
     .join("");
 }

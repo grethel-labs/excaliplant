@@ -723,6 +723,79 @@ test("mcp: PNG width is clamped and the server never writes to stdout on its own
   }
 });
 
+test("text in the numbers of an imported scene cannot leave SVG attributes", () => {
+  const hostile = '"/><img src=x onerror=alert(1)><path d="';
+  const shape = {
+    ...{ id: "a", type: "rectangle", x: 0, y: 0, width: 50, height: 50, opacity: 100, seed: 1 },
+    ...{ strokeColor: "#000000", backgroundColor: "transparent", strokeWidth: 1 },
+    ...{ strokeStyle: "solid", roughness: 1 },
+  };
+  const points = [
+    [0, 0],
+    [hostile, 5],
+  ];
+  const cases = [
+    ...["x", "y", "width", "height", "opacity", "roughness", "seed"].map((key) => ({
+      [key]: hostile,
+    })),
+    { strokeStyle: "dashed", strokeWidth: hostile },
+    { type: "ellipse", x: hostile },
+    { type: "diamond", x: hostile },
+    { type: "line", points },
+    { type: "arrow", points, endArrowhead: "arrow", roundness: { type: 2 } },
+    { type: "text", text: "a", fontSize: hostile, lineHeight: hostile },
+  ];
+  for (const fields of cases) {
+    for (const roughness of [0, 1]) {
+      const doc = { elements: [{ ...shape, roughness, ...fields }] };
+      const svg = excalidrawToSvg(doc, { interactive: true, embedFont: false });
+      assert.doesNotMatch(svg, /<img/, JSON.stringify(fields));
+    }
+  }
+});
+
+test("unusable numbers in an imported scene keep rendering bounded and finite", () => {
+  const shape = {
+    ...{ id: "a", type: "rectangle", x: 0, y: 0, width: 50, height: 50, opacity: 100, seed: 1 },
+    ...{ strokeColor: "#000000", backgroundColor: "#ff0000", fillStyle: "hachure", strokeWidth: 1 },
+    ...{ strokeStyle: "solid", roughness: 1 },
+  };
+  for (const width of [1e6, 1e300]) {
+    const box = { ...shape, width, height: width, strokeWidth: 0.1 };
+    const points = [
+      [0, 0],
+      [width, 0],
+      [width, width],
+      [0, 0],
+    ];
+    for (const el of [box, { ...box, type: "line", width: 1, height: 1, points }]) {
+      const svg = excalidrawToSvg({ elements: [el] }, { embedFont: false });
+      assert.ok(svg.length < 20_000_000, `${el.type} ${width}: ${svg.length}`);
+    }
+  }
+  const values = ["12", "x", null, undefined, {}, [], NaN, Infinity, -Infinity, 1e300, -1e300];
+  for (const value of values) {
+    for (const key of ["x", "y", "strokeWidth", "opacity", "roughness", "seed"]) {
+      const svg = excalidrawToSvg({ elements: [{ ...shape, [key]: value }] }, { embedFont: false });
+      assert.doesNotMatch(svg, /NaN|Infinity|undefined/, `${key}: ${String(value)}`);
+      assert.ok(svg.length < 200_000, `${key}: ${String(value)}`);
+    }
+    const line = {
+      ...shape,
+      type: "arrow",
+      endArrowhead: "arrow",
+      points: [
+        [0, 0],
+        [value, 5],
+      ],
+    };
+    for (const points of [line.points, value]) {
+      const svg = excalidrawToSvg({ elements: [{ ...line, points }] }, { embedFont: false });
+      assert.doesNotMatch(svg, /NaN|Infinity|undefined/, `points: ${String(value)}`);
+    }
+  }
+});
+
 test("fontUrl cannot leave the CSS string, the style element or the url token", () => {
   const hostile = [
     '/f.woff2");}</style><script>alert(1)</script>',
