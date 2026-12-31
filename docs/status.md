@@ -100,6 +100,7 @@ setStatus(svg, "router", null); // no status, also if the scene had one
 ```
 
 `setStatus(svg, id, status)` returns `false` if the SVG has no place for that ID.
+An element that a [collapsed group](groups.md) hides has its place at that group.
 `status` is `{ state, text? }` or `null`. It throws a `TypeError` for an SVG that
 is not inline or an invalid status.
 
@@ -123,3 +124,20 @@ in an overlay layer appended to the SVG root, so nothing in the drawing changes.
 After an update of a mounted diagram (`excaliplant:update`), a node that has a
 status in the new scene shows that status, and the status set with `setStatus`
 is dropped. Other nodes keep it and follow their node if it moved.
+
+### Statuses in collapsed groups
+
+The same statuses give the same picture, whether they are in the data or set with
+`setStatus()`. So a collapsed group without a status of its own shows the
+[worst one inside](groups.md#hooks-tooltips-statuses-and-badges), and its text
+names the element: "Status: error. NAS: disk full (+2)".
+
+- A status set on a hidden element replaces the one that the element had in the
+  data. If the only error inside is set to `ok`, the group is no longer red.
+- `null` on a hidden element means that it has no status. `resetStatus()` brings
+  back the one from the data.
+- A status of the group itself wins, from the data or from `setStatus()`. `null`
+  on the group shows none, whatever is inside.
+- A status that was set stays with its element when the group is collapsed or
+  expanded by an update. After the update, a status of the element in the data
+  wins as usual, also if the element is hidden.
