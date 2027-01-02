@@ -223,6 +223,48 @@ direction and the size of shapes and text. The fit depends on the graph's
 structure. Specialized layouts such as sequence diagrams follow their usual
 geometry. Export dimensions include titles and margins.
 
+### Rows of elements
+
+When many elements stand side by side in a graph diagram, the line they form
+gets too long to read. From nine elements on, or four very wide ones, such a line
+becomes rows and columns in source order:
+
+- elements without connections, such as 30 sensors in a room,
+- elements connected to the same one, such as 30 servers on a switch. Their
+  lines share lanes between the rows,
+- groups beside each other,
+- long chains inside a group, which continue in the next line like a text.
+
+Shorter lines keep their look. Rows also have to pay off: width and height
+together must get at least a tenth smaller, otherwise the diagram stays as it is
+without them. With more than 400 elements and connections, this is only checked when it
+takes no second layout. With `aspectRatio`, the rows are as long as the target
+needs, and both sizes count in proportion to it.
+
+One element that others are connected to, or two of them, can share lanes. With
+two, the lines of each run along another side of the rows. So within the rows,
+they only cross right in front of an element that belongs to both. Single lines
+beside the rows can cross them, as in every diagram. These elements stay out of
+the rows and stand beside them as usual:
+
+- those connected to a third such element,
+- those whose line has a label at the shared element, or a note,
+- those whose line would need a fifth lane on its side, because lines only share
+  a lane when they look the same,
+- those that `rank=same` puts into one line in DOT.
+
+A chain with more than four lines to the outside on one side is only cut up to
+128 elements. `together` has no effect on rows: the elements follow the source
+order, so what stands together there is close in the rows too.
+
+With `previousLayout`, a new element takes the next free place in the rows, and
+its line follows the lane of the elements beside it. What stands behind the rows
+moves when they need the room. A diagram that started without rows keeps its line
+as it grows. Render it once without `previousLayout` to get rows. Without that
+option, a growing diagram near the limit can change between rows and one line
+from one render to the next. Set `rows: false`, or `--no-rows` on the command
+line, to leave every line as long as it is.
+
 ### Stable layout
 
 Adding one element to a graph diagram normally rearranges it, because the layout
@@ -471,6 +513,7 @@ or see the [element tooltip specification](docs/tooltips.md).
 | `edgeRoughness`  | theme default    | Connector roughness from `0` (clean) to `2` (very sketchy)                |
 | `seed`           | `"excaliplant"`  | Seed for ids and stroke wobble                                            |
 | `aspectRatio`    | —                | Target width-to-height ratio for graph layouts                            |
+| `rows`           | `true`           | `false` leaves many elements side by side in one line                     |
 | `previousLayout` | —                | `layout` of an earlier result. Existing elements keep their position      |
 | `collapsed`      | —                | IDs of groups to draw as one node                                         |
 | `collapsible`    | `false`          | Draw a control at every group for `enableGroups()`                        |
@@ -506,6 +549,7 @@ excaliplant [input.puml] [-o output] [options]
       --width <px>          PNG width (16–16000)
       --scale <n>           PNG scale relative to the SVG size (default 2)
       --aspect-ratio <w:h|n> Target width-to-height ratio for graph layouts
+      --no-rows             Leave many elements of a graph in one long line
       --background <color>  Background colour for SVG/PNG
       --seed <value>        Seed for stroke wobble and element ids
       --page <n>            Page of a newpage document

@@ -150,6 +150,27 @@ test("wrapping that overflows keeps the regular layout as before", async () => {
   assert.equal(simpler.length, 2);
 });
 
+test("with rows, the diagnostic is about the layout that is used", async () => {
+  const fan = Array.from(
+    { length: 16 },
+    (_, i) => `package P${i} {\n[S${i}]\n}\n[Switch] --> [S${i}]`,
+  ).join("\n");
+  const draw = async (failures) => {
+    let result;
+    const source = `@startuml\n${fan}\n@enduml`;
+    const attempts = await withFailures(failures, async () => (result = await render(source)));
+    assert.deepEqual(problemsOf(result.layout), []);
+    assert.ok(new Set(Object.values(result.layout.nodes).map((n) => n.y)).size > 2, "rows");
+    return { runs: attempts.length, warnings: densityWarnings(result).length };
+  };
+  const { runs, warnings } = await draw([]);
+  assert.ok(runs > 1);
+  assert.equal(warnings, 0);
+  // Only the layout without rows overflowed, and nobody sees that one.
+  assert.equal((await draw([overflow()])).warnings, 0);
+  assert.equal((await draw([...Array(runs - 1).fill(null), overflow()])).warnings, 1);
+});
+
 test("without a listener runElk() passes the overflow on, also after a cached simpler layout", async () => {
   const graph = () => ({
     id: "root",
@@ -190,7 +211,7 @@ test("stored positions and an earlier layout report the simpler settings once", 
     const more = await renderGraph(data, { previousLayout: layout });
     assert.equal(layoutCacheStats().elkRuns, 2);
     assert.equal(densityWarnings(more).length, 1);
-    assert.match(densityWarnings(more)[0].message, /\(3 nodes, 2 edges\)/);
+    assert.match(densityWarnings(more)[0].message, /\(5 nodes, 3 edges\)/);
     assert.deepEqual(more.layout.nodes.a, layout.nodes.a);
   });
 });

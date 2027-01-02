@@ -12,6 +12,7 @@ import { sanitizeHookPreview } from "../src/markdown/sanitize.mjs";
 import { excalidrawToSvg } from "../src/render/svg.mjs";
 import { svgToPng } from "../src/render/png.mjs";
 import { urlFaceCss } from "../src/render/font_face.mjs";
+import { problemsOf } from "./graph_geometry.mjs";
 
 test("labels are escaped in SVG output", async () => {
   const r = await render(
@@ -705,6 +706,88 @@ test("layout snapshots: misleading geometry stays within the work limit", async 
         assert.ok(w < 1 || h < 1, `${name}: nodes overlap`);
       }
     }
+  }
+});
+
+test("rows: IDs that look like the parts of a block stay elements", async () => {
+  const ids = [
+    "row-block",
+    "row-block:0",
+    "row-block:0:stub:true row-block",
+    "row-block:0:1",
+    "row-block-1:0",
+    "row-block-1:0:stub:true s1",
+    "__proto__",
+    "constructor",
+    "toString",
+    "s1",
+    "s2",
+    "s1@dock",
+  ];
+  for (const direction of ["TB", "LR"]) {
+    const data = {
+      version: 1,
+      direction,
+      nodes: [
+        { id: "hub", label: "Hub" },
+        { id: "group", label: "Group" },
+        ...ids.map((id) => ({ id, parent: "group", label: "Service" })),
+        ...ids.map((id) => ({ id: `${id} 2`, parent: "group", label: "Service" })),
+      ],
+      edges: ids.flatMap((id) => [
+        { from: "hub", to: id },
+        { from: id, to: `${id} 2` },
+      ]),
+    };
+    const { layout } = await renderGraph(data);
+    assert.equal(Object.keys(layout.nodes).length, 1 + 2 * ids.length);
+    assert.equal(Object.keys(layout.edges).length, 2 * ids.length);
+    assert.deepEqual(problemsOf(layout), []);
+    const [a, b] = [0, 1].map((k) => new Set(ids.map((id) => layout.nodes[id][["x", "y"][k]])));
+    assert.ok(a.size > 1 && b.size > 1, "the elements stand in rows");
+  }
+  assert.equal(/** @type {any} */ ({}).x, undefined);
+
+  const line = "__proto__; constructor; toString; hasOwnProperty";
+  const dot = `@startdot\ndigraph { hub -> __proto__ { rank=same; ${line} } }\n@enddot`;
+  assert.equal(Object.keys((await render(dot)).layout.nodes).length, 5);
+  assert.equal(/** @type {any} */ ({}).sameRank, undefined);
+});
+
+test("rows: large, deep and dense diagrams are laid out in bounded time", async () => {
+  const list = (count, line) => Array.from({ length: count }, (_, i) => line(i)).flat();
+  const group = (lines, i = 0) => [`package "Group" as g${i} {`, ...lines, "}"];
+  const nested = (depth) =>
+    depth
+      ? group([...nested(depth - 1), ...list(10, (i) => `component n${depth}x${i}`)], depth)
+      : [];
+  const cases = {
+    "no connections": group(list(3000, (i) => `component s${i}`)),
+    "one hub": [
+      ...group(list(2000, (i) => `component s${i}`)),
+      ...list(2000, (i) => `h --> s${i}`),
+    ],
+    "many hubs": [
+      ...group(list(150, (h) => list(10, (i) => `component h${h}x${i}`))),
+      ...list(150, (h) => list(9, (i) => `h${h}x0 --> h${h}x${i + 1}`)),
+    ],
+    "a chain": [
+      ...group(list(1000, (i) => `component s${i}`)),
+      ...list(999, (i) => `s${i} --> s${i + 1}`),
+    ],
+    "nested groups": nested(40),
+    "everything connected": [
+      ...group(list(80, (i) => `component s${i}`)),
+      ...list(1200, (i) => `s${(i * 7) % 80} --> s${(i * 13 + 1) % 80}`),
+    ],
+    "huge names": group(list(40, (i) => `component "${"W".repeat(i % 2 ? 1 : 3000)}" as s${i}`)),
+  };
+  for (const [name, lines] of Object.entries(cases)) {
+    const source = ["@startuml", ...lines, "@enduml"].join("\n");
+    const started = Date.now();
+    const { layout } = await render(source, { kind: "component", layoutCache: false });
+    assert.ok(Date.now() - started < 20_000, name);
+    for (const n of Object.values(layout.nodes)) assert.ok(Number.isFinite(n.x + n.y), name);
   }
 });
 

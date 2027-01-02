@@ -113,6 +113,29 @@ test("--aspect-ratio rejects malformed or unrepresentable ratios", () => {
   assert.match(missing.stderr, /Missing value for --aspect-ratio/);
 });
 
+test("--no-rows leaves long lines alone in single, all-block, and project rendering", (t) => {
+  const parts = Array.from({ length: 12 }, (_, i) => `component "Service ${i + 1}" as s${i + 1}`);
+  const source = `@startuml\npackage "Group" as g {\n${parts.join("\n")}\n}\n@enduml`;
+  /** @param {string} svg */
+  const width = (svg) => Number(/^<svg [^>]*\bviewBox="0 0 ([\d.]+) /.exec(svg)?.[1]);
+  const rows = run(["-f", "svg"], source);
+  const line = run(["-f", "svg", "--no-rows"], source);
+  assert.equal(rows.status, 0, rows.stderr);
+  assert.equal(line.status, 0, line.stderr);
+  assert.ok(width(rows.stdout) * 3 < width(line.stdout), "rows are much narrower");
+
+  const dir = mkdtempSync(path.join(tmpdir(), "excaliplant-rows-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, "multi.puml");
+  writeFileSync(input, `${source}\n${source}\n`);
+  for (const from of [[input], ["--project", dir]]) {
+    const all = run([...from, "--all", "--no-rows", "-o", path.join(dir, "out-{n}.svg")]);
+    assert.equal(all.status, 0, all.stderr);
+    for (const n of [1, 2])
+      assert.equal(width(readFileSync(path.join(dir, `out-${n}.svg`), "utf8")), width(line.stdout));
+  }
+});
+
 test("--include-dir allows includes only below the directory", () => {
   const dir = mkdtempSync(path.join(tmpdir(), "excaliplant-"));
   mkdirSync(path.join(dir, "lib"));

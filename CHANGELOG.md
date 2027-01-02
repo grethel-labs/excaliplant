@@ -8,6 +8,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Added
 
+- Many elements side by side in a graph diagram now form rows and columns instead of one very long line: elements without connections, elements connected to the same one, groups beside each other, and long chains in groups. Short lines keep their look, and so do diagrams that rows would hardly make smaller. Lines share a lane only at the element that they have in common and when they look the same. `rank=same` in DOT keeps its elements in one line. With `previousLayout` a new element takes the next free place. `rows: false` or `--no-rows` turns it off. See [Rows of elements](README.md#rows-of-elements).
 - `<Excaliplant>` from `@grethel-labs/excaliplant/react` shows PlantUML, graph data or a finished result in React 18 and 19 and follows its props, with callbacks for hooks, moves, connections and groups. React is an optional peer dependency. See [React component](docs/react.md).
 - `setStatus()`, `resetStatus()` and `highlightPath()` work on elements that a collapsed group hides: the group shows the worst status or step inside and names the element, as with statuses in the data, and a highlighted path leads through it. `findPath()` finds the way through collapsed groups. See [Statuses in collapsed groups](docs/status.md#statuses-in-collapsed-groups).
 - `resetStatus(svg, id)` from `@grethel-labs/excaliplant/status` takes back a status that `setStatus()` set.
@@ -38,6 +39,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Changed
 
+- With `previousLayout`, neighbours that make way for a new or growing element keep their order, also with `rows: false`. Before, one of them could jump over the others.
 - Scene IDs and stroke seeds of nodes, groups, edges and sequence participants stay the same when other elements are added, removed or reordered, also when that changes the detected diagram kind. Parallel edges and notes at the same node are numbered in source order, so inserting one between them shifts the later numbers. An ID chosen by the author avoids that. Look up IDs used in `element:` bindings again, and expect slightly different hand-drawn strokes once.
 - Inherit explicit text colour and size from graph containers and sequence boxes, with child styles taking precedence.
 - Use the Diagram Sprout logo and Grethel Labs colours across the README, website, and editor and plugin icons.

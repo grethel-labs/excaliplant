@@ -185,11 +185,8 @@ export class GraphModel {
      * @type {Record<string, import("./collapsed_layout.mjs").CollapsedLayout> | null}
      */
     this.hiddenLayouts = null;
-    /**
-     * Size of what ELK could only lay out with simpler settings, as text.
-     * @type {string | null}
-     */
-    this.simplified = null;
+    /** Whether ELK could only lay it out with simpler settings. */
+    this.simplified = false;
   }
 
   /**

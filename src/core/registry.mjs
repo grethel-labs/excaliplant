@@ -17,6 +17,7 @@
  * @property {Map<string, string>} pragmas `!pragma` values from the preprocessor.
  * @property {string} start Block start keyword (`uml`, `json`, …).
  * @property {number} [aspectRatio] Target width divided by height, when requested for layout.
+ * @property {boolean} [rows] `false` leaves lines of many elements as long as they are.
  * @property {boolean} [layoutCache] `false` disables the graph layout cache for this render.
  * @property {unknown} [previousLayout] Snapshot whose positions the layout should keep. Untrusted.
  * @property {unknown} [positions] Positions chosen for nodes and groups, by ID. Untrusted.

@@ -362,6 +362,39 @@ mail --> backup
   assert.deepEqual([again.layout.nodes.shop.x, again.layout.nodes.shop.y], [shop.x, shop.y]);
 });
 
+test("elements that make way keep their order", async () => {
+  const names = Array.from({ length: 8 }, (_, i) => `g${i}`);
+  const source = (lr, open) =>
+    [
+      "@startuml",
+      lr ? "left to right direction" : "",
+      "node Site {",
+      ...names.map((g) => {
+        const parts = Array.from({ length: 4 }, (_, i) => `component "Part ${i}" as ${g}p${i}`);
+        return `node "Rack" as ${g} ${open.includes(g) ? `{\n${parts.join("\n")}\n}` : ""}`;
+      }),
+      "}",
+      "@enduml",
+    ].join("\n");
+  for (const lr of [false, true]) {
+    const before = await render(source(lr, []), { rows: false });
+    const axis = lr ? "y" : "x";
+    const orderOf = ({ layout }) => {
+      const all = { ...layout.nodes, ...layout.groups };
+      return names.toSorted((a, b) => all[a][axis] - all[b][axis]);
+    };
+    for (const open of [["g1"], ["g1", "g3"], ["g6", "g2", "g3"], names]) {
+      const after = await render(source(lr, open), {
+        rows: false,
+        previousLayout: stored(before.layout),
+      });
+      assert.deepEqual(notUsed(after), []);
+      assert.deepEqual(problemsOf(after.layout), []);
+      assert.deepEqual(orderOf(after), orderOf(before), `${axis} ${open}`);
+    }
+  }
+});
+
 const CHAIN = `@startuml
 left to right direction
 node Router

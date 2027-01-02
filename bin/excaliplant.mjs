@@ -39,6 +39,7 @@ Options:
       --width <px>          PNG width in pixels (16–16000)
       --scale <n>           PNG scale relative to the SVG size (default 2)
       --aspect-ratio <w:h|n> Target width-to-height ratio for graph layouts (e.g. 16:9)
+      --no-rows             Leave many elements of a graph in one long line instead of rows
       --background <color>  Background colour for SVG/PNG
       --seed <value>        Seed for stroke wobble and element ids
       --page <n>            Page of a newpage document (0-based)
@@ -112,6 +113,9 @@ function parseArgs(argv) {
         break;
       case "--aspect-ratio":
         opts.aspectRatio = parseAspectRatio(next());
+        break;
+      case "--no-rows":
+        opts.rows = false;
         break;
       case "--background":
         opts.background = next();
@@ -334,6 +338,7 @@ async function main() {
     sketch: opts.sketch,
     seed: opts.seed,
     aspectRatio: opts.aspectRatio,
+    rows: opts.rows,
     page: opts.page,
     strict: opts.strict,
     defines: opts.defines,
