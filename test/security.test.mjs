@@ -607,6 +607,10 @@ b --> b
       "a label with less than no size",
       (l) => ((l.edges["constructor->__proto__#1"].label.height = -9), l),
     ],
+    [
+      "a marked route without points",
+      (l) => ((l.edges["b->b#1"] = { from: "b", to: "b", direct: true }), l),
+    ],
     ["an endless title", (l) => ((l.groups.P.titleWidth = Infinity), l)],
   ];
   for (const [name, change] of cases) {
@@ -618,6 +622,24 @@ b --> b
     assert.deepEqual(result.excalidraw, fresh.excalidraw, name);
     assert.deepEqual(result.layout, fresh.layout, name);
   }
+
+  // A mark counts only for the line that it describes.
+  const positions = { b: { x: 400, y: 300 } };
+  const plain = await render(source, { ...options, positions, previousLayout: JSON.parse(stored) });
+  for (const mark of [true, "true", {}]) {
+    const previousLayout = JSON.parse(stored);
+    previousLayout.edges["constructor->__proto__#1"].direct = mark;
+    const result = await render(source, { ...options, positions, previousLayout });
+    assert.deepEqual(result.layout, plain.layout);
+  }
+  // A loop from the middle of its node to the middle would be invisible.
+  const hiding = JSON.parse(stored);
+  const { x, y, width, height } = hiding.nodes.b;
+  const middle = [x + width / 2, y + height / 2];
+  Object.assign(hiding.edges["b->b#1"], { points: [middle, middle], direct: true });
+  const shown = { b: { x: x + hiding.origin.x, y: y + hiding.origin.y } };
+  const { layout } = await render(source, { ...options, positions: shown, previousLayout: hiding });
+  assert.ok(layout.edges["b->b#1"].points.length > 2);
   assert.equal(Object.prototype.x, undefined);
 });
 

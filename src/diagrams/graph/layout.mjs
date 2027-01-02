@@ -384,6 +384,7 @@ function clearLayout(model) {
   for (const e of model.edges) {
     e.points = [];
     e.labelBox = e.fromLabelBox = e.toLabelBox = null;
+    e.data.direct = false;
   }
 }
 
@@ -436,7 +437,7 @@ async function arrangeWithPins(model, options, runtime, layout, pins, regular) {
  * @returns {Promise<string | null>} Why that is not possible, or null.
  */
 async function arrangeAround(model, options, runtime, layout, pins, how) {
-  const { problem, origin, nodes, routes, hidden } = readLayout(layout, model);
+  const { problem, origin, nodes, routes, hidden, isReduced } = readLayout(layout, model);
   if (problem) return problem;
   model.hiddenLayouts = hidden;
   if (pins.size) {
@@ -448,9 +449,9 @@ async function arrangeAround(model, options, runtime, layout, pins, how) {
   const failure = await arrangeGraph(model, {
     nodes,
     routes,
+    isReduced,
     nodeSpacing: options.nodeSpacing ?? NODE_SPACING,
     layerSpacing: options.layerSpacing ?? LAYER_SPACING,
-    straight: how.loose,
     layoutPart: async (partNodes, edges) => {
       const { direction, meta } = model;
       await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {

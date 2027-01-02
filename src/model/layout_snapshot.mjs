@@ -34,6 +34,7 @@ import { Invalid, box, coordinate, has, own, point, preview, record } from "./sn
  * @property {string} to
  * @property {[number, number][]} points
  * @property {{ x: number, y: number, width: number, height: number }} [label] Box of the label.
+ * @property {true} [direct] No way around the nodes was found, so the line goes straight through them.
  */
 
 /**
@@ -83,6 +84,7 @@ export function snapshotLayout(model, origin) {
     /** @type {EdgeGeometry} */
     const edge = { from: idOf(e.from), to: idOf(e.to), points: e.points.map(([x, y]) => [x, y]) };
     if (e.labelBox) edge.label = { ...e.labelBox };
+    if (e.data.direct) edge.direct = true;
     edges.push([id, edge]);
   }
   // `fromEntries` defines own properties, also for a node called `__proto__`.
@@ -108,7 +110,8 @@ export function snapshotLayout(model, origin) {
  *   nodes: Map<GraphNode, import("../diagrams/graph/arrange.mjs").HeldNode>,
  *   routes: Map<GraphEdge, import("../diagrams/graph/arrange.mjs").HeldRoute>,
  *   hidden: GraphModel["hiddenLayouts"],
- * }} `hidden` belongs into the next snapshot.
+ *   isReduced: boolean,
+ * }} `hidden` belongs into the next snapshot. `isReduced`: it has elements that the diagram does not have.
  */
 export function readLayout(value, model) {
   /** @type {ReturnType<typeof readLayout>} */
@@ -118,6 +121,7 @@ export function readLayout(value, model) {
     nodes: new Map(),
     routes: new Map(),
     hidden: null,
+    isReduced: false,
   };
   try {
     const root = record(value, "it");
@@ -237,6 +241,11 @@ function readNodes(root, model, out) {
       points: Array.from(points, (p) => point(p, where)),
       label: label === undefined || label === null ? null : box(record(label, where), where),
       ...(tables.ends.get(e.id) ?? { from: fromBox, to: toBox }),
+      ...(own(item, "direct") === true && { direct: true }),
     });
   }
+  const [nodeCount, groupCount, edgeCount] = ["nodes", "groups", "edges"].map(
+    (name) => Object.keys(record(own(root, name), name)).length,
+  );
+  out.isReduced = nodeCount + groupCount > out.nodes.size || edgeCount > out.routes.size;
 }

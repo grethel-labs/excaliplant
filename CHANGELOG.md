@@ -49,6 +49,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 - Dense graph diagrams that overflowed the call stack of the layout engine are drawn with simpler layout settings, and a diagnostic says so. If that fails too, the error `LAYOUT_TOO_COMPLEX` names the numbers of nodes and edges and what to do. See [Very dense diagrams](docs/performance.md#very-dense-diagrams).
 - TypeScript projects without `@types/node` compile with `skipLibCheck: false`: the types of `toPng()` name `Buffer` only where Node's types are loaded.
 - `./preprocess`, `./registry`, `./markdown`, `./markdown-it`, `./remark` and `./mcp` publish TypeScript types. The types of `./mcp` need `@types/node`.
+- Large graph diagrams with many stored positions stay fast: an unchanged input with its own `previousLayout` keeps every edge instead of routing them again, and the first render needs far fewer steps. When the work limit is reached, the routes that were found stay.
 - Button hooks (`click-mode:button`) no longer make the SVG itself a tab stop in Chrome.
 - Check the numbers of imported Excalidraw documents before rendering them, and limit hachure lines on very large shapes.
 - Document element tooltips in the README and a dedicated specification, with a standalone Playground example.

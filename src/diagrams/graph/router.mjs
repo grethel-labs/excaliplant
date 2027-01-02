@@ -31,7 +31,7 @@ import { HEAD_ROOM, normalizeRoute, slideRange, tabWidth } from "./route.mjs";
  */
 
 /** Something a line must not enter. Bounds by axis. @typedef {{ lo: Point, hi: Point, own: boolean }} Wall */
-/** An axis-parallel line to keep apart from. @typedef {{ axis: number, c: number, lo: number, hi: number, along: number, reach: number, cross: number }} Rail */
+/** An axis-parallel line at `c` to keep apart from. @typedef {{ axis: number, c: number, lo: number, hi: number, along: number, reach: number, cross: number }} Rail */
 /** An area that is better left free. @typedef {{ lo: Point, hi: Point }} Patch */
 
 /** Distance that every route keeps from other nodes. */
@@ -50,8 +50,32 @@ const SHORT_END = 120;
 const SIDEWAYS = 20;
 /** An end next to a corner of its node instead of in the middle of the side. */
 const CORNER = 50;
-/** Grid lines per axis. A larger grid is thinned out. */
-const MAX_LINES = 320;
+
+/**
+ * How carefully to search. The first one finds the cheapest routes. The others
+ * are for a diagram that would use up the work: a search heads for its goal more
+ * directly (`greed` weighs the remaining way, so a route costs at most that much
+ * more than the best one), on fewer grid lines and in a smaller window.
+ * @typedef {object} Effort
+ * @property {number} cost Measured work, as a share of the first one.
+ * @property {number} greed
+ * @property {number} lines Grid lines per axis. A larger grid is thinned out.
+ * @property {number} window Largest second window around the two ends.
+ */
+/** @type {readonly Effort[]} */
+const EFFORTS = Object.freeze([
+  { cost: 1, greed: 1, lines: 320, window: Infinity },
+  { cost: 0.85, greed: 1.1, lines: 320, window: Infinity },
+  { cost: 0.65, greed: 1.25, lines: 320, window: Infinity },
+  { cost: 0.35, greed: 1.5, lines: 160, window: 250 },
+  { cost: 0.06, greed: 1.5, lines: 60, window: 90 },
+  { cost: 0.03, greed: 1.5, lines: 24, window: 90 },
+]);
+
+/** Work that is left when enough is used to tell how much the routes need. */
+const MEASURED = 0.9;
+/** The estimate has to be so much above the work that is left before routes get worse. */
+const TOLERANCE = 1.3;
 
 /** Shapes whose outline leaves the corners of their box empty. */
 const ROUNDED = new Set(["cloud", "database", "queue", "storage"]);
@@ -65,6 +89,7 @@ const MARGINS = [90, 700];
  * @property {number} margin Space around the two ends that the route may use.
  * @property {number} hard Distance to other nodes.
  * @property {boolean} enterGroups Whether it may run through groups that hold neither end.
+ * @property {number} [below] Only a cheaper route is of use.
  */
 
 /** @param {GraphNode} n @returns {Box} */
@@ -89,12 +114,15 @@ export function encloses(outer, inner) {
 export class Router {
   /**
    * @param {GraphModel} model Nodes and groups with their final position.
-   * @param {{ spend: (steps: number) => void }} work
+   * @param {{ left: number, spend: (steps: number) => void }} work
    */
   constructor(model, work) {
     this.model = model;
     this.work = work;
     this.lr = model.direction === "LR";
+    this.effort = EFFORTS[0];
+    /** Work and length of what {@link plan} looks after, `done` as if all of it was searched with the first effort. */
+    this.progress = { limit: 0, ahead: 0, done: 0 };
     /** @type {SpatialIndex<GraphNode>} */
     this.leaves = new SpatialIndex();
     /** @type {SpatialIndex<GraphNode>} */
@@ -202,6 +230,32 @@ export class Router {
   }
 
   /**
+   * Start with a list of routes that share the work that is left.
+   * @param {number} length Length of all of them.
+   */
+  begin(length) {
+    this.effort = EFFORTS[0];
+    this.progress = { limit: this.work.left, ahead: length, done: 0 };
+  }
+
+  /**
+   * Choose how carefully the next route is searched: as well as possible, until
+   * what the routes so far needed for their length shows that the work that is
+   * left is not enough for the others.
+   * @param {number} ahead Length of the routes that are still missing.
+   */
+  plan(ahead) {
+    const { progress: p } = this;
+    const { left } = this.work;
+    p.done += (p.ahead - ahead) * this.effort.cost;
+    p.ahead = ahead;
+    if (left >= p.limit * MEASURED) return;
+    const need = ((p.limit - left) / p.done) * ahead;
+    if (need <= left * TOLERANCE) this.effort = EFFORTS[0];
+    else this.effort = EFFORTS.find((e) => need * e.cost <= left) ?? EFFORTS[EFFORTS.length - 1];
+  }
+
+  /**
    * Find a route.
    * @param {GraphEdge} edge
    * @returns {Point[] | null} null when nodes enclose one of the ends.
@@ -212,16 +266,20 @@ export class Router {
     if (from === to) return this.loop(edge, from);
     const starts = this.ports(edge, from, to, "from");
     const goals = this.ports(edge, to, from, "to");
-    const search = (/** @type {number} */ margin, hard = HARD, enterGroups = false) =>
-      this.search(from, to, starts, goals, { margin, hard, enterGroups });
+    const search = (
+      /** @type {number} */ margin,
+      hard = HARD,
+      enterGroups = false,
+      below = Infinity,
+    ) => this.search(from, to, starts, goals, { margin, hard, enterGroups, below });
     const gap = gapsBetween(boxOf(from), boxOf(to)).reduce((sum, g) => sum + Math.max(0, g), 0);
     for (const margin of MARGINS) {
       const near = search(margin);
       if (!near) continue;
       // A way that leaves the window and comes back is longer by twice the margin.
-      const wide = (near.cost - gap) / 2;
-      const best = wide > margin ? search(wide) : null;
-      return normalizeRoute((best && best.cost < near.cost ? best : near).pts);
+      const wide = Math.min((near.cost - gap) / 2, this.effort.window);
+      const best = wide > margin ? search(wide, HARD, false, near.cost) : null;
+      return normalizeRoute((best ?? near).pts);
     }
     // Closer to nodes, and through groups that hold neither end.
     const last = search(Infinity, 3, true);
@@ -360,7 +418,10 @@ export class Router {
     }
     patches.push(...this.marks.query(window));
     this.work.spend(walls.length + rails.length + patches.length);
-    return { window, walls, rails, patches };
+    const tracks = [0, 1].map((axis) =>
+      rails.filter((r) => r.axis === axis).sort((a, b) => a.c - b.c),
+    );
+    return { window, walls, tracks, patches };
   }
 
   /**
@@ -415,11 +476,11 @@ export class Router {
       const lines = [];
       for (const w of scene.walls)
         for (const d of [attempt.hard, 16]) lines.push(w.lo[axis] - d, w.hi[axis] + d);
-      for (const r of scene.rails)
-        if (r.axis === axis) lines.push(r.c - TRACK - 0.5, r.c + TRACK + 0.5);
+      for (const r of scene.tracks[axis]) lines.push(r.c - TRACK - 0.5, r.c + TRACK + 0.5);
       return gridLines(
         pinned,
         lines.filter((v) => v >= lo && v <= hi),
+        this.effort.lines,
       );
     });
     const [xs, ys] = grid;
@@ -442,9 +503,10 @@ export class Router {
     const cost = new Float64Array(states).fill(Infinity);
     const back = new Int32Array(states).fill(-1);
     const heap = new Heap();
-    /** Lower bound of the remaining way. @param {number} x @param {number} y */
-    const rest = (x, y) =>
-      Math.max(0, to.x - x, x - to.x - to.width) + Math.max(0, to.y - y, y - to.y - to.height);
+    const { greed } = this.effort;
+    /** Lower bound of the remaining way, by grid position. With `greed` it can be more. */
+    const restX = xs.map((x) => greed * Math.max(0, to.x - x, x - to.x - to.width));
+    const restY = ys.map((y) => greed * Math.max(0, to.y - y, y - to.y - to.height));
 
     /**
      * Grid points on the first straight segment of a port, with their cost.
@@ -481,67 +543,76 @@ export class Router {
 
     /** @type {Map<number, { axis: number, cost: number, port: Port }[]>} */
     const ends = new Map();
+    const isEnd = new Uint8Array(nx * ny);
     for (const port of goals)
       leave(port, (cell, axis, c) => {
         const list = ends.get(cell);
         if (list) list.push({ axis, cost: c, port });
         else ends.set(cell, [{ axis, cost: c, port }]);
+        isEnd[cell] = 1;
       });
     /** @type {Map<number, Port>} */
     const origins = new Map();
+    const isOrigin = new Uint8Array(states);
     for (const port of starts)
       leave(port, (cell, axis, c) => {
         const s = cell * 2 + axis;
         if (c >= cost[s]) return;
         cost[s] = c;
         origins.set(s, port);
-        heap.push(c + rest(xs[cell % nx], ys[Math.floor(cell / nx)]), s);
+        isOrigin[s] = 1;
+        heap.push(c + (restX[cell % nx] + restY[Math.floor(cell / nx)]), s);
       });
 
-    let best = direct ? direct.cost : Infinity;
+    const known = direct && direct.cost < (attempt.below ?? Infinity) ? direct : null;
+    let best = known ? known.cost : (attempt.below ?? Infinity);
     let bestState = -1;
     /** @type {Port | null} */
     let bestPort = null;
     let visited = 0;
     while (heap.size) {
-      const { key, value: s } = heap.pop();
+      const key = heap.keys[0];
+      const s = heap.pop();
       if (key >= best) break;
       const g = cost[s];
       const axis = s & 1;
       const cell = s >> 1;
       const ix = cell % nx;
       const iy = (cell - ix) / nx;
-      if (g + rest(xs[ix], ys[iy]) < key - 1e-6) continue; // A cheaper way was found meanwhile.
+      if (g + (restX[ix] + restY[iy]) < key - 1e-6) continue; // A cheaper way was found meanwhile.
       visited++;
-      for (const e of ends.get(cell) ?? []) {
-        const total = g + e.cost + (e.axis === axis ? 0 : BEND);
-        if (total < best) {
-          best = total;
-          bestState = s;
-          bestPort = e.port;
+      if (isEnd[cell])
+        for (const e of ends.get(cell) ?? []) {
+          const total = g + e.cost + (e.axis === axis ? 0 : BEND);
+          if (total < best) {
+            best = total;
+            bestState = s;
+            bestPort = e.port;
+          }
         }
-      }
-      for (const next of [0, 1]) {
+      for (let next = 0; next < 2; next++) {
         const turn = next === axis ? 0 : BEND;
         // Moving along the line with constant x (axis 0) changes iy.
-        const line = next === 0 ? ix : iy;
         const at = next === 0 ? iy : ix;
-        const along = stepsOf(next, line);
-        for (const dir of [1, -1]) {
-          const to2 = at + dir;
-          if (to2 < 0 || to2 >= grid[1 - next].length) continue;
-          const c = g + turn + along[dir > 0 ? at : to2];
+        const last = next === 0 ? ny : nx;
+        const along = stepsOf(next, next === 0 ? ix : iy);
+        for (let to2 = at + 1; to2 >= at - 1; to2 -= 2) {
+          if (to2 < 0 || to2 >= last) continue;
+          const c = g + turn + along[to2 > at ? at : to2];
           const n = (next === 0 ? to2 * nx + ix : iy * nx + to2) * 2 + next;
           if (c >= cost[n] - 1e-9 || c >= best) continue;
           cost[n] = c;
           back[n] = s;
-          origins.delete(n);
-          heap.push(c + rest(next === 0 ? xs[ix] : xs[to2], next === 0 ? ys[to2] : ys[iy]), n);
+          if (isOrigin[n]) {
+            isOrigin[n] = 0;
+            origins.delete(n);
+          }
+          heap.push(c + (next === 0 ? restX[ix] + restY[to2] : restX[to2] + restY[iy]), n);
         }
       }
     }
     this.work.spend(visited);
-    if (!bestPort) return direct;
+    if (!bestPort) return known;
     /** @type {Point[]} */
     const pts = [bestPort.at];
     let s = bestState;
@@ -632,7 +703,6 @@ export class Router {
     const n = stops.length - 1;
     const out = new Float64Array(n);
     for (let i = 0; i < n; i++) out[i] = stops[i + 1] - stops[i];
-    this.work.spend((scene.walls.length + scene.rails.length + n) >> 3);
     /** Add a cost per unit for the overlap with lo…hi. @param {number} lo @param {number} hi @param {number} weight */
     const along = (lo, hi, weight) => {
       if (hi <= stops[0] || lo >= stops[n]) return;
@@ -647,13 +717,24 @@ export class Router {
       const inside = c > w.lo[axis] + 0.01 && c < w.hi[axis] - 0.01;
       along(w.lo[m], w.hi[m], inside ? Infinity : 0.3);
     }
-    for (const r of scene.rails) {
-      if (r.axis === axis) {
-        if (Math.abs(r.c - c) < r.reach) along(r.lo, r.hi, r.along);
-      } else if (r.cross && c > r.lo && c < r.hi && r.c > stops[0] && r.c <= stops[n]) {
-        out[Math.max(0, indexOf(stops, r.c) - 1)] += r.cross;
-      }
+    const beside = scene.tracks[axis];
+    const first = firstRail(beside, c - TRACK);
+    let i = first;
+    for (; i < beside.length && beside[i].c < c + TRACK; i++) {
+      const r = beside[i];
+      if (Math.abs(r.c - c) < r.reach) along(r.lo, r.hi, r.along);
     }
+    const across = scene.tracks[m];
+    const start = firstRail(across, stops[0]);
+    let k = start;
+    let at = 0;
+    for (; k < across.length && across[k].c <= stops[n]; k++) {
+      const r = across[k];
+      if (!r.cross || c <= r.lo || c >= r.hi || r.c <= stops[0]) continue;
+      while (stops[at] < r.c - 1e-6) at++;
+      out[Math.max(0, at - 1)] += r.cross;
+    }
+    this.work.spend((scene.walls.length + scene.patches.length + i - first + k - start + n) >> 4);
     for (const p of scene.patches)
       if (c > p.lo[axis] && c < p.hi[axis]) along(p.lo[m], p.hi[m], COVERED);
     return out;
@@ -822,6 +903,18 @@ export function unionBox(a, b) {
   };
 }
 
+/** First rail that is not before `v`. @param {Rail[]} rails Ascending. @param {number} v */
+function firstRail(rails, v) {
+  let lo = 0;
+  let hi = rails.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rails[mid].c < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 /** First index whose value is not smaller than `v`. @param {number[]} list @param {number} v */
 function indexOf(list, v) {
   let lo = 0;
@@ -839,9 +932,10 @@ function indexOf(list, v) {
  * until the grid is small enough.
  * @param {number[]} pinned
  * @param {number[]} lines
+ * @param {number} most Lines that are few enough.
  * @returns {number[]}
  */
-function gridLines(pinned, lines) {
+function gridLines(pinned, lines, most) {
   const fixed = [...pinned]
     .sort((a, b) => a - b)
     .filter((v, i, all) => !i || v - all[i - 1] > 1e-6);
@@ -857,7 +951,7 @@ function gridLines(pinned, lines) {
       out.push(v);
     }
     while (f < fixed.length) out.push(fixed[f++]);
-    if (out.length <= MAX_LINES || gap > 200) return out;
+    if (out.length <= most || gap > 200) return out;
   }
 }
 
@@ -877,48 +971,66 @@ function collinear(pts) {
 /** Binary heap that returns equal keys in the order they were added. */
 class Heap {
   constructor() {
-    /** @type {{ key: number, n: number, value: number }[]} */
-    this.items = [];
+    this.size = 0;
     this.n = 0;
-  }
-
-  get size() {
-    return this.items.length;
+    this.keys = new Float64Array(1024);
+    this.order = new Int32Array(1024);
+    this.values = new Int32Array(1024);
   }
 
   /** @param {number} key @param {number} value */
   push(key, value) {
-    const { items } = this;
-    const item = { key, n: this.n++, value };
-    let i = items.push(item) - 1;
+    if (this.size === this.keys.length) this.grow();
+    const { keys, order, values } = this;
+    let i = this.size++;
+    // Added last, so it stays behind equal keys.
     while (i > 0) {
       const p = (i - 1) >> 1;
-      if (!before(item, items[p])) break;
-      items[i] = items[p];
+      if (key >= keys[p]) break;
+      keys[i] = keys[p];
+      order[i] = order[p];
+      values[i] = values[p];
       i = p;
     }
-    items[i] = item;
+    keys[i] = key;
+    order[i] = this.n++;
+    values[i] = value;
   }
 
+  /** Remove the first one, whose key is `keys[0]`. @returns {number} Its value. */
   pop() {
-    const { items } = this;
-    const top = items[0];
-    const last = /** @type {typeof top} */ (items.pop());
-    if (items.length) {
-      let i = 0;
-      for (;;) {
-        let c = 2 * i + 1;
-        if (c >= items.length) break;
-        if (c + 1 < items.length && before(items[c + 1], items[c])) c++;
-        if (!before(items[c], last)) break;
-        items[i] = items[c];
-        i = c;
-      }
-      items[i] = last;
+    const { keys, order, values } = this;
+    const top = values[0];
+    const n = --this.size;
+    const [key, number, value] = [keys[n], order[n], values[n]];
+    let i = 0;
+    for (;;) {
+      let c = 2 * i + 1;
+      if (c >= n) break;
+      if (
+        c + 1 < n &&
+        (keys[c + 1] < keys[c] || (keys[c + 1] === keys[c] && order[c + 1] < order[c]))
+      )
+        c++;
+      if (key < keys[c] || (key === keys[c] && number < order[c])) break;
+      keys[i] = keys[c];
+      order[i] = order[c];
+      values[i] = values[c];
+      i = c;
     }
+    keys[i] = key;
+    order[i] = number;
+    values[i] = value;
     return top;
   }
-}
 
-/** @param {{ key: number, n: number }} a @param {{ key: number, n: number }} b */
-const before = (a, b) => a.key < b.key || (a.key === b.key && a.n < b.n);
+  grow() {
+    for (const name of /** @type {const} */ (["keys", "order", "values"])) {
+      const old = this[name];
+      const next =
+        name === "keys" ? new Float64Array(old.length * 2) : new Int32Array(old.length * 2);
+      next.set(old);
+      /** @type {any} */ (this)[name] = next;
+    }
+  }
+}
