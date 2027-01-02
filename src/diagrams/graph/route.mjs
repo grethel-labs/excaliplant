@@ -20,6 +20,7 @@ import { tabHeight } from "./toggle.mjs";
 /** @typedef {import("../../model/graph.mjs").GraphEdge} GraphEdge */
 /** @typedef {[number, number]} Point */
 /** @typedef {{ dx: number, dy: number, w: number, h: number }} RelBox */
+/** @typedef {import("../../layout/labels.mjs").Box} Box */
 
 /** Length the last segment needs so the arrowhead keeps its full size. */
 export const HEAD_ROOM = 30;
@@ -42,6 +43,10 @@ export function groupMinimum(group) {
   return [Math.max(group.data.geo.minWidth, 100), groupTop(group) + 40];
 }
 
+/** Whether a node is a group with a tab at its top left. @param {GraphNode} node */
+export const hasTab = (node) =>
+  node.container && (node.shape === "package" || node.shape === "folder");
+
 /**
  * Width of the tab of a package / folder container.
  * @param {GraphNode} node
@@ -63,7 +68,7 @@ export function titleCandidates(node) {
   const blocks = /** @type {{ width: number, height: number }[]} */ (geo.blocks);
   const bw = Math.max(0, ...blocks.map((b) => b.width));
   const bh = blocks.reduce((s, b) => s + b.height, 0);
-  if (node.shape === "package" || node.shape === "folder")
+  if (hasTab(node))
     return { boxes: [{ dx: 0, dy: 0, w: tabWidth(node), h: geo.headerHeight }], fixed: true };
   if (node.shape === "frame")
     return { boxes: [{ dx: 0, dy: 0, w: bw + 28, h: bh + 8 }], fixed: true };
@@ -92,7 +97,7 @@ function movable(n) {
  * @param {GraphNode} n
  * @returns {{ x: number, y: number, w: number, h: number } | null}
  */
-function iconBox(n) {
+export function iconBox(n) {
   const geo = n.data.geo;
   if (geo?.placement !== "below" || !geo.icon) return null;
   const [iw, ih] = geo.icon;
@@ -117,7 +122,11 @@ function context(model) {
   const edges = model.edges.filter(
     (e) => e.points.length >= 2 && model.nodes.has(e.from) && model.nodes.has(e.to),
   );
-  return { model, leaves, edges };
+  /** Routes that come into effect together with the one that is being moved. @type {Map<GraphEdge, Point[]>} */
+  const planned = new Map();
+  /** Places of titles that lines have to go around, by group. @type {Map<GraphNode, Box>} */
+  const titles = new Map();
+  return { model, leaves, edges, planned, titles };
 }
 
 /** @typedef {ReturnType<typeof context>} Ctx */
@@ -139,6 +148,56 @@ function hitsNode(ctx, pts, segments) {
   return false;
 }
 
+/** Lines closer than this look like one. */
+const APART = 5;
+
+/**
+ * Length that a route shares with those of other edges.
+ * @param {Ctx} ctx
+ * @param {GraphEdge} self
+ * @param {Point[]} pts
+ */
+function sharedLength(ctx, self, pts) {
+  const [xs, ys] = [0, 1].map((k) => pts.map((p) => p[k]));
+  const [left, right] = [Math.min(...xs) - APART, Math.max(...xs) + APART];
+  const [top, bottom] = [Math.min(...ys) - APART, Math.max(...ys) + APART];
+  let length = 0;
+  for (const e of ctx.edges) {
+    if (e.id === self.id) continue;
+    const other = ctx.planned.get(e) ?? e.points;
+    for (let j = 1; j < other.length; j++) {
+      const [c, d] = [other[j - 1], other[j]];
+      if (Math.max(c[0], d[0]) < left || Math.min(c[0], d[0]) > right) continue;
+      if (Math.max(c[1], d[1]) < top || Math.min(c[1], d[1]) > bottom) continue;
+      for (let i = 1; i < pts.length; i++) {
+        const [a, b] = [pts[i - 1], pts[i]];
+        for (const ax of [0, 1]) {
+          if (Math.abs(a[ax] - b[ax]) > 0.5 || Math.abs(c[ax] - d[ax]) > 0.5) continue;
+          if (Math.abs(a[ax] - c[ax]) >= APART) continue;
+          const o = 1 - ax;
+          const shared =
+            Math.min(Math.max(a[o], b[o]), Math.max(c[o], d[o])) -
+            Math.max(Math.min(a[o], b[o]), Math.min(c[o], d[o]));
+          length += Math.max(0, shared);
+        }
+      }
+    }
+  }
+  return length;
+}
+
+/**
+ * Whether a new route lies on the line of another edge where the old one did not.
+ * @param {Ctx} ctx
+ * @param {GraphEdge} edge
+ * @param {Point[]} next
+ * @param {Point[]} pts
+ */
+function isCovering(ctx, edge, next, pts) {
+  const shared = sharedLength(ctx, edge, next);
+  return shared > 1 && shared > sharedLength(ctx, edge, pts) + 1;
+}
+
 /**
  * Whether the end point `p` lies on a border of `node` that is crossed along
  * `axis` (the end can slide along that border).
@@ -157,9 +216,10 @@ function onBorder(node, p, axis) {
  * Allowed range for an end point sliding along `axis` of `node`.
  * @param {GraphNode} node
  * @param {number} axis
+ * @param {boolean} [isRight] The end is on the right side.
  * @returns {[number, number]}
  */
-export function slideRange(node, axis) {
+export function slideRange(node, axis, isRight = false) {
   const icon = iconBox(node);
   if (icon) {
     const [pos, size] = axis === 0 ? [icon.x, icon.w] : [icon.y, icon.h];
@@ -172,7 +232,8 @@ export function slideRange(node, axis) {
   if (isRound(node)) return [pos + size * 0.2, pos + size * 0.8];
   const inset = Math.min(8, size / 4);
   // Beside the tab there is nothing to end at.
-  const top = axis === 1 ? Math.max(inset, tabHeight(node) + 4) : inset;
+  const tab = isRight && hasTab(node) ? node.data.geo.headerHeight : tabHeight(node);
+  const top = axis === 1 ? Math.max(inset, tab + 4) : inset;
   return [pos + top, pos + size - inset];
 }
 
@@ -243,11 +304,12 @@ function shiftSegment(ctx, e, pts, i, to, collapse = false) {
   if (i + 1 === n - 1) ends.push([n - 1, ctx.model.nodes.get(e.to)]);
   for (const [idx, node] of ends) {
     if (!node || !movable(node) || !onBorder(node, pts[idx], ax)) return null;
-    const [lo, hi] = slideRange(node, ax);
+    const isRight = ax === 1 && pts[idx][0] > node.x + node.width / 2;
+    const [lo, hi] = slideRange(node, ax, isRight);
     if (to < lo || to > hi) return null;
     if (crowded(ctx, e, node, next[idx], ax)) return null;
   }
-  if (hitsNode(ctx, next, [i - 1, i, i + 1])) return null;
+  if (hitsNode(ctx, next, [i - 1, i, i + 1]) || isCovering(ctx, e, next, pts)) return null;
   return next;
 }
 
@@ -286,13 +348,12 @@ function clearBox(ctx, e, box, bounds, detour = false) {
     const hi = ax === 0 ? bounds.x + bounds.w - 10 : bounds.y + bounds.h - 10;
     const at = pts[hit][ax];
     /** @type {{ to: number, d: number }[]} */
-    const options = [0, 1, 2, 3, 4, 5]
-      .flatMap((k) => [
-        { to: from + size + 1 + 10 * k, d: from + size + 1 + 10 * k - at },
-        { to: from - 1 - 10 * k, d: at - (from - 1 - 10 * k) },
-      ])
-      .filter((c) => c.to >= lo && c.to <= hi);
-    options.sort((p, q) => p.d - q.d);
+    const sides = [0, 1, 2, 3, 4, 5].flatMap((k) => [
+      { to: from + size + 1 + 10 * k, d: from + size + 1 + 10 * k - at },
+      { to: from - 1 - 10 * k, d: at - (from - 1 - 10 * k) },
+    ]);
+    sides.sort((p, q) => p.d - q.d);
+    const options = sides.filter((c) => c.to >= lo && c.to <= hi);
     let moved = null;
     for (const c of options) {
       moved = shiftSegment(ctx, e, pts, hit, c.to);
@@ -303,9 +364,10 @@ function clearBox(ctx, e, box, bounds, detour = false) {
     }
     if (!moved) {
       // No segment can slide: step around the box instead.
-      const bump = detour
-        ? detourAround(ctx, pts, hit, zone, options.map((c) => c.to).slice(0, 4))
-        : null;
+      // Inside the group if possible, otherwise around its corner.
+      const around = sides.filter((c) => c.to <= lo - 15 || c.to >= hi + 15).slice(0, 2);
+      const ways = [...options.slice(0, 4), ...around].map((c) => c.to);
+      const bump = detour ? detourAround(ctx, e, pts, hit, zone, ways) : null;
       if (!bump) return null;
       cost += bump.cost;
       moved = bump.pts;
@@ -315,50 +377,105 @@ function clearBox(ctx, e, box, bounds, detour = false) {
   return null;
 }
 
+/** Distances of the two bends from the box that a line goes around, the nearest first. */
+const LANES = [6, 14, 22, 30]
+  .flatMap((a, _, all) => all.map((b) => [a, b]))
+  .sort((p, q) => p[0] + p[1] - q[0] - q[1]);
+
 /**
- * Lead segment `hit` around `zone` with a small bump on the nearest free side.
+ * Lead segment `hit` around `zone` with a small bump. Of the free ways it takes
+ * the one that crosses the fewest lines and titles, and of these the first.
  * @param {Ctx} ctx
+ * @param {GraphEdge} e
  * @param {Point[]} pts
  * @param {number} hit
  * @param {{ x: number, y: number, w: number, h: number }} zone
  * @param {number[]} sides Candidate coordinates for the bump, perpendicular to the segment.
  * @returns {{ pts: Point[], cost: number } | null}
  */
-function detourAround(ctx, pts, hit, zone, sides) {
+function detourAround(ctx, e, pts, hit, zone, sides) {
   const a = pts[hit];
   const b = pts[hit + 1];
   const ax = Math.abs(a[0] - b[0]) < 0.5 ? 0 : 1;
   const o = 1 - ax;
   const dir = Math.sign(b[o] - a[o]);
-  if (dir === 0) return null;
+  if (dir === 0 || !sides.length) return null;
   const z0 = o === 0 ? zone.x : zone.y;
   const z1 = z0 + (o === 0 ? zone.w : zone.h);
-  const enter = dir > 0 ? z0 - 6 : z1 + 6;
-  const leave = dir > 0 ? z1 + 6 : z0 - 6;
-  // Both bends must lie properly inside the segment.
-  if ((enter - a[o]) * dir < 8 || (b[o] - leave) * dir < 8) return null;
+  const [near, far] = dir > 0 ? [z0, z1] : [z1, z0];
+  const range = [Math.min(a[ax], ...sides), Math.max(a[ax], ...sides)];
+  const crossed = linesIn(ctx, e, ax === 0 ? [range, [a[o], b[o]]] : [[a[o], b[o]], range]);
+  const titles = [...ctx.titles.values()].filter((t) => segmentInBox(a, b, t) <= 0.5);
+  let best = null;
+  let least = Infinity;
   for (const to of sides) {
-    /** @type {Point} */
-    const p1 = [0, 0];
-    /** @type {Point} */
-    const p2 = [0, 0];
-    /** @type {Point} */
-    const p3 = [0, 0];
-    /** @type {Point} */
-    const p4 = [0, 0];
-    p1[ax] = a[ax];
-    p1[o] = enter;
-    p2[ax] = to;
-    p2[o] = enter;
-    p3[ax] = to;
-    p3[o] = leave;
-    p4[ax] = a[ax];
-    p4[o] = leave;
-    const next = [...pts.slice(0, hit + 1), p1, p2, p3, p4, ...pts.slice(hit + 1)];
-    if (hitsNode(ctx, next, [hit, hit + 1, hit + 2, hit + 3, hit + 4])) continue;
-    return { pts: next, cost: 2 * Math.abs(to - a[ax]) + 20 };
+    // Other lines may have taken the nearest way around the same box.
+    for (const [before, after] of LANES) {
+      const enter = near - dir * before;
+      const leave = far + dir * after;
+      // Both bends must lie properly inside the segment.
+      if ((enter - a[o]) * dir < 8 || (b[o] - leave) * dir < 8) continue;
+      const bump = [
+        [a[ax], enter],
+        [to, enter],
+        [to, leave],
+        [a[ax], leave],
+      ].map(([u, v]) => /** @type {Point} */ (ax === 0 ? [u, v] : [v, u]));
+      const way = [a, ...bump, b];
+      let count = 0;
+      for (let i = 1; i < way.length; i++) {
+        for (const [c, d] of crossed) if (isCrossing(way[i - 1], way[i], c, d)) count++;
+        for (const t of titles) if (segmentInBox(way[i - 1], way[i], t) > 0.5) count += 2;
+      }
+      if (count >= least) continue;
+      const next = [...pts.slice(0, hit + 1), ...bump, ...pts.slice(hit + 1)];
+      if (hitsNode(ctx, next, [hit, hit + 1, hit + 2, hit + 3, hit + 4])) continue;
+      if (isCovering(ctx, e, next, pts)) continue;
+      [best, least] = [{ pts: next, cost: 2 * Math.abs(to - a[ax]) + 20 }, count];
+      if (!count) return best;
+    }
   }
-  return null;
+  return best;
+}
+
+/**
+ * Segments of other edges that reach into an area.
+ * @param {Ctx} ctx
+ * @param {GraphEdge} self
+ * @param {number[][]} area Two values each for x and y, in any order.
+ */
+function linesIn(ctx, self, area) {
+  /** @type {[Point, Point][]} */
+  const out = [];
+  for (const e of ctx.edges) {
+    if (e.id === self.id) continue;
+    const pts = ctx.planned.get(e) ?? e.points;
+    for (let i = 1; i < pts.length; i++) {
+      const [c, d] = [pts[i - 1], pts[i]];
+      const isNear = area.every(
+        ([p, q], k) =>
+          Math.max(c[k], d[k]) >= Math.min(p, q) && Math.min(c[k], d[k]) <= Math.max(p, q),
+      );
+      if (isNear) out.push([c, d]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether two segments along the axes cross.
+ * @param {Point} a
+ * @param {Point} b
+ * @param {Point} c
+ * @param {Point} d
+ */
+function isCrossing(a, b, c, d) {
+  const axis = Math.abs(a[0] - b[0]) < 0.5 ? 0 : 1;
+  const m = 1 - axis;
+  if (Math.abs(c[m] - d[m]) > 0.5) return false;
+  const isBetween = (/** @type {number} */ v, /** @type {number} */ p, /** @type {number} */ q) =>
+    v > Math.min(p, q) && v < Math.max(p, q);
+  return isBetween(a[axis], c[axis], d[axis]) && isBetween(c[m], a[m], b[m]);
 }
 
 /**
@@ -370,6 +487,16 @@ function clearTitles(ctx) {
   const containers = [...ctx.model.nodes.values()]
     .filter((n) => n.container && !n.removed && !n.hidden && n.data.geo?.blocks?.length)
     .sort((a, b) => a.depth - b.depth);
+  const placeOf = (/** @type {GraphNode} */ c, /** @type {RelBox} */ rel) => ({
+    x: c.x + rel.dx,
+    y: c.y + rel.dy,
+    w: rel.w,
+    h: rel.h,
+  });
+  for (const c of containers) {
+    const { boxes, fixed } = titleCandidates(c);
+    if (fixed) ctx.titles.set(c, placeOf(c, boxes[0]));
+  }
   for (const c of containers) {
     const { boxes, fixed } = titleCandidates(c);
     // Edges ending at the container itself legitimately touch its border.
@@ -377,11 +504,13 @@ function clearTitles(ctx) {
     /** @type {{ idx: number, score: number, results: Map<GraphEdge, Point[]> }[]} */
     const options = [];
     boxes.forEach((rel, idx) => {
-      const box = { x: c.x + rel.dx, y: c.y + rel.dy, w: rel.w, h: rel.h };
+      const box = placeOf(c, rel);
       const bounds = { x: c.x, y: c.y, w: c.width, h: c.height };
       let score = idx * 30;
       /** @type {Map<GraphEdge, Point[]>} */
       const results = new Map();
+      // Each move sees the ones before it, or two lines would end up in one place.
+      ctx.planned = results;
       for (const e of edges) {
         const crossing = e.points.some(
           (p, i) =>
@@ -404,9 +533,11 @@ function clearTitles(ctx) {
     });
     options.sort((p, q) => p.score - q.score || p.idx - q.idx);
     const best = options[0];
+    ctx.planned = new Map();
     for (const [e, pts] of best.results) e.points = pts;
     c.data.title = best.idx;
     c.data.titleBox = boxes[best.idx];
+    ctx.titles.set(c, placeOf(c, boxes[best.idx]));
   }
 }
 
@@ -416,6 +547,7 @@ function clearTitles(ctx) {
  */
 function makeHeadRoom(ctx) {
   for (const e of ctx.edges) {
+    if (e.from === e.to) continue;
     for (const end of /** @type {const} */ (["end", "start"])) {
       if (!(end === "end" ? e.endHead : e.startHead)) continue;
       const original = e.points;
@@ -441,11 +573,64 @@ function makeHeadRoom(ctx) {
 }
 
 /**
+ * Move line ends that reach a group from the right down to its body, because
+ * nothing is beside the tab. A line that cannot move ends at the tab.
+ * @param {Ctx} ctx
+ */
+function leaveTabs(ctx) {
+  for (const e of ctx.edges) {
+    if (e.from === e.to) continue;
+    for (const id of [e.from, e.to]) {
+      const node = ctx.model.nodes.get(id);
+      const pts = e.points;
+      const at = id === e.from ? 0 : pts.length - 1;
+      const i = Math.min(at, pts.length - 2);
+      const y = pts[at][1];
+      if (!node || !hasTab(node) || Math.abs(pts[i][1] - pts[i + 1][1]) > 0.5) continue;
+      const [lo, hi] = slideRange(node, 1, true);
+      if (y >= lo || Math.abs(pts[at][0] - node.x - node.width) > 1.5) continue;
+      for (let to = lo + 4; to <= hi; to += 10) {
+        const moved = shiftSegment(ctx, e, pts, i, to) ?? stepDown(ctx, e, pts, at, to);
+        if (!moved) continue;
+        e.points = moved;
+        break;
+      }
+    }
+  }
+}
+
+/**
+ * Lead the end of a straight line to another height with two bends.
+ * @param {Ctx} ctx
+ * @param {GraphEdge} e
+ * @param {Point[]} pts
+ * @param {number} at Index of the end.
+ * @param {number} to
+ * @returns {Point[] | null}
+ */
+function stepDown(ctx, e, pts, at, to) {
+  if (pts.length !== 2) return null;
+  const [end, other] = [pts[at], pts[1 - at]];
+  if (Math.abs(end[0] - other[0]) < 2 * HEAD_ROOM || Math.abs(end[1] - to) < 6) return null;
+  const x = (end[0] + other[0]) / 2;
+  /** @type {Point[]} */
+  const next = [
+    [end[0], to],
+    [x, to],
+    [x, other[1]],
+    [other[0], other[1]],
+  ];
+  if (at !== 0) next.reverse();
+  return hitsNode(ctx, next, [0, 1, 2]) || isCovering(ctx, e, next, pts) ? null : next;
+}
+
+/**
  * Replace Z-shaped jogs between two boxes by one straight line.
  * @param {Ctx} ctx
  */
 function straighten(ctx) {
   for (const e of ctx.edges) {
+    if (e.from === e.to) continue;
     const pts = e.points;
     if (pts.length !== 4) continue;
     const from = ctx.model.nodes.get(e.from);
@@ -476,7 +661,7 @@ function straighten(ctx) {
       p3[ax] = c;
       if (crowded(ctx, e, from, p0, ax) || crowded(ctx, e, to, p3, ax)) continue;
       const next = [p0, p3];
-      if (hitsNode(ctx, next, [0])) continue;
+      if (hitsNode(ctx, next, [0]) || isCovering(ctx, e, next, pts)) continue;
       e.points = next;
       break;
     }
@@ -524,6 +709,7 @@ export function normalizeRoute(pts) {
  */
 function removeJogs(ctx) {
   for (const e of ctx.edges) {
+    if (e.from === e.to) continue;
     for (let guard = 0; guard < 4; guard++) {
       const pts = e.points;
       let changed = false;
@@ -564,6 +750,7 @@ export function tidyRoutes(model) {
   for (const e of ctx.edges) e.points = normalizeRoute(e.points);
   straighten(ctx);
   removeJogs(ctx);
+  if (model.direction === "LR") leaveTabs(ctx);
   clearTitles(ctx);
   makeHeadRoom(ctx);
 }

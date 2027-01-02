@@ -495,11 +495,22 @@ ${loop}
     [368, 200 + From.height],
     [368, 600],
   ];
-  const next = await render(source("Main --> Main"), { ...COMPONENT, previousLayout: layout });
-  assert.deepEqual(notUsed(next), []);
-  assert.deepEqual(problemsOf(next.layout), []);
-  const { points } = next.layout.edges["Main->Main#1"];
+  const loopWith = async (positions) => {
+    const options = { ...COMPONENT, previousLayout: layout, positions };
+    const next = await render(source("Main --> Main"), options);
+    assert.deepEqual(notUsed(next), []);
+    assert.deepEqual(problemsOf(next.layout), []);
+    return { next, points: next.layout.edges["Main->Main#1"].points };
+  };
+  const at = ({ x, y }) => ({ x, y });
+  const fixed = { Right: at(Right), Below: at(Below), Above: at(Above) };
+  const { points } = await loopWith(fixed);
   assert.ok(points.every(([x]) => x <= 400));
+  // A node that can move makes way instead.
+  const free = await loopWith();
+  const far = Math.max(...free.points.map(([x]) => x));
+  assert.ok(far > 400 + Main.width && free.next.layout.nodes.Right.x > far);
+  assert.deepEqual(free.next.layout.nodes.Main, layout.nodes.Main);
 });
 
 test("the scene keeps its place when something new lies before the first node", async () => {

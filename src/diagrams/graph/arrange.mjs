@@ -14,6 +14,7 @@
  */
 
 import { ARRANGE_LIMITS } from "../../core/limits.mjs";
+import { isLoopBeside } from "../../model/layout_snapshot.mjs";
 import { alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
 import { SpatialIndex } from "../../layout/spatial.mjs";
 import {
@@ -21,9 +22,11 @@ import {
   HEAD_ROOM,
   groupMinimum,
   groupTop,
+  hasTab,
   slideRange,
   titleCandidates,
 } from "./route.mjs";
+import { isLoop, loopLabel, loopsOf } from "./loops.mjs";
 import { lanesTo, lookOf, nextPlace } from "./row_places.mjs";
 import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./router.mjs";
 
@@ -101,6 +104,8 @@ const LABEL_GAP = 8;
  *   It is enough on one axis. An edge that had less room before does not ask for more.
  */
 
+/** Distances at the left, top, right and bottom. @typedef {[number, number, number, number]} Space */
+
 /** Planned way of nodes along one axis. @typedef {Map<GraphNode, number>} Moves */
 
 /** Nearby siblings that offer positions to a new part. */
@@ -120,6 +125,8 @@ const ROUTE_LENGTH = 600;
 const RETRY_WORK = 1_000_000;
 /** Kept for the titles of groups when the routes use up everything else. */
 const TITLE_WORK = 100_000;
+/** @type {Space} */
+const NO_SPACE = [0, 0, 0, 0];
 /** Right, down, left, up. */
 const SIDES = [0, 1, 2, 3];
 
@@ -195,6 +202,13 @@ class Arrangement {
     this.peers = new Map();
     /** @type {Map<GraphNode, { type: string, links: string[] } | null>} */
     this.kinds = new Map();
+    /** What loops need beside their node. @type {Map<GraphNode, Space>} */
+    this.spaces = new Map();
+    /** Held nodes with a new loop, which need more room than before. @type {Set<GraphNode>} */
+    this.looped = new Set();
+    this.hasNewLoops = false;
+    /** Those with earlier loops at the right, or for LR at the bottom. @type {Set<GraphNode>} */
+    this.after = new Set();
     this.exact = this.nodes.filter((n) => this.isExact(n));
     /** Box around everything the caller holds. */
     this.area = NO_BOX;
@@ -204,14 +218,93 @@ class Arrangement {
 
   async run() {
     this.takeHeld();
+    this.reserveLoops();
     await this.collectParts();
     if (!this.isSettled()) {
       this.settle(null);
       this.clearExact();
     }
+    // From here on the nodes count as they are.
+    this.looped.clear();
     this.checkSize();
     this.routeEdges();
     this.setBounds();
+  }
+
+  /**
+   * Remember the space of the loops of held nodes, so that neighbours and groups
+   * leave room for them. All loops of a node with a new one get a new route,
+   * because they lie around each other. It is laid here, before anything moves,
+   * so that the room is where the loops are.
+   */
+  reserveLoops() {
+    /** @type {{ node: GraphNode, loops: GraphEdge[] }[]} */
+    const open = [];
+    for (const [id, all] of loopsOf(this.model)) {
+      const node = /** @type {GraphNode} */ (this.model.nodes.get(id));
+      const loops = all.filter((e) => !e.hidden);
+      if (!this.held.has(node) || !loops.length) continue;
+      const kept = loops.filter((e) => this.input.routes.has(e) && !this.crowded.has(e));
+      this.reserveRoutes(kept);
+      if (kept.length === loops.length) continue;
+      for (const e of loops) this.input.routes.delete(e);
+      if (this.isExact(node)) continue;
+      const [left, top, right, bottom] = this.spaces.get(node) ?? NO_SPACE;
+      if (this.lr ? bottom > top : right > left) this.after.add(node);
+      open.push({ node, loops });
+    }
+    if (!open.length) return;
+    this.hasNewLoops = true;
+    const router = new Router(this.model, this.work);
+    router.after = this.after;
+    this.work.spend(this.input.routes.size);
+    for (const [edge, { points, label: l }] of this.input.routes) {
+      const labelBox = l && { x: l.x, y: l.y, width: l.w, height: l.h };
+      router.add({ ...edge, points, labelBox });
+    }
+    for (const { node, loops } of open) {
+      const box = boxOf(node);
+      for (const edge of loops) {
+        const points = router.loop(edge, node, (n) => !this.isExact(n));
+        const size = labelSize(edge);
+        const l = size && loopLabel(points, size[0], size[1]);
+        const labelBox = l && { x: l.x, y: l.y, width: l.w, height: l.h };
+        router.add({ ...edge, points, labelBox });
+        this.input.routes.set(edge, { points, label: l, from: box, to: box });
+        this.crowded.delete(edge);
+      }
+      this.spaces.delete(node);
+      this.reserveRoutes(loops);
+      this.looped.add(node);
+    }
+  }
+
+  /**
+   * Remember how far loops with a route go away from their node.
+   * @param {GraphEdge[]} edges
+   */
+  reserveRoutes(edges) {
+    for (const e of edges) {
+      const route = this.input.routes.get(e);
+      const node = this.model.nodes.get(e.from);
+      if (!route || !node || e.from !== e.to || this.isExact(node)) continue;
+      const { from: b, points, label: l } = route;
+      const old = this.spaces.get(node) ?? NO_SPACE;
+      const xs = points.map((p) => p[0]).concat(l ? [l.x, l.x + l.w] : []);
+      const ys = points.map((p) => p[1]).concat(l ? [l.y, l.y + l.h] : []);
+      this.spaces.set(node, [
+        Math.max(old[0], b.x - Math.min(...xs)),
+        Math.max(old[1], b.y - Math.min(...ys)),
+        Math.max(old[2], Math.max(...xs) - b.x - b.w),
+        Math.max(old[3], Math.max(...ys) - b.y - b.h),
+      ]);
+    }
+  }
+
+  /** Box of a node with its loops. @param {GraphNode} n @param {Box} [b] */
+  spaceOf(n, b = boxOf(n)) {
+    const s = this.spaces.get(n);
+    return s ? { x: b.x - s[0], y: b.y - s[1], w: b.w + s[0] + s[2], h: b.h + s[1] + s[3] } : b;
   }
 
   /** @param {GraphNode | null} parent */
@@ -321,7 +414,9 @@ class Arrangement {
       gapsBetween(held.from, held.to).every((gap, axis) => gap < roomOf(edge)[axis]);
     const isFree = (/** @type {Box} */ s) =>
       !this.lines.query(s).some((e) => e !== edge) && !isOnNode(s, this.leaves);
-    const spots = isShort ? [] : alongPolyline(held.points, w, h).filter(isFree);
+    const line = alongPolyline(held.points, w, h);
+    const all = isLoop(edge) ? [{ ...loopLabel(held.points, w, h), penalty: 0 }, ...line] : line;
+    const spots = isShort ? [] : all.filter(isFree);
     if (spots.length) held.label = { x: spots[0].x, y: spots[0].y, w, h };
     else {
       held.label = null;
@@ -402,6 +497,7 @@ class Arrangement {
           to: boxOf(to),
         });
       }
+      this.reserveRoutes(edges);
     } else first.x = first.y = 0;
     let box = null;
     for (const n of part.roots) box = box ? unionBox(box, boxOf(n)) : boxOf(n);
@@ -456,7 +552,8 @@ class Arrangement {
     if (parts.length) {
       /** @type {SpatialIndex<Box>} */
       const taken = new SpatialIndex();
-      for (const b of [...items, ...this.strays(parent)].map(boxOf)) taken.add(b, b);
+      for (const b of [...items, ...this.strays(parent)].map((n) => this.spaceOf(n)))
+        taken.add(b, b);
       for (const part of parts) this.place(parent, part, items, taken);
     }
     if (parent) this.fit(parent);
@@ -537,6 +634,7 @@ class Arrangement {
     return (
       this.exact.length > 0 &&
       !this.crowded.size &&
+      !this.looped.size &&
       this.nodes.every((n) => {
         const h = this.held.get(n);
         return !!h?.from && isClose(n.x, h.from.x) && isClose(n.y, h.from.y) && isSameSize(n, h);
@@ -553,6 +651,7 @@ class Arrangement {
    */
   isAccepted(a, b) {
     if (!this.isExact(a) && !this.isExact(b)) return false;
+    if (this.looped.has(a) || this.looped.has(b)) return false;
     const [p, q] = [this.held.get(a), this.held.get(b)];
     if (!p?.from || !q?.from) return false;
     return (
@@ -573,7 +672,7 @@ class Arrangement {
     const children = this.childrenOf(group);
     if (!held) {
       if (!children.length) return;
-      const need = this.outer(group, children.map(boxOf).reduce(unionBox));
+      const need = this.outer(group, children.map((c) => this.spaceOf(c)).reduce(unionBox));
       const old = children.flatMap((c) => this.before.get(c) ?? []);
       if (old.length) this.before.set(group, old.reduce(unionBox));
       const [w, h] = groupMinimum(group);
@@ -585,7 +684,8 @@ class Arrangement {
     for (const c of children) {
       if (this.isExact(c)) continue;
       // What did not change may keep a smaller distance to the border.
-      all = unionBox(all, this.isChanged(c) ? this.outer(group, boxOf(c)) : boxOf(c));
+      const box = this.spaceOf(c);
+      all = unionBox(all, this.isChanged(c) ? this.outer(group, box) : box);
     }
     if (all.w - own.w < 0.01 && all.h - own.h < 0.01) return;
     setBox(
@@ -614,8 +714,18 @@ class Arrangement {
 
   /** @param {GraphNode} n */
   isChanged(n) {
+    if (this.looped.has(n)) return true;
     const b = this.before.get(n);
     return !b || b.x !== n.x || b.y !== n.y || b.w !== n.width || b.h !== n.height;
+  }
+
+  /** Gap between two nodes with their loops in the held layout. @param {GraphNode} a @param {GraphNode} b */
+  earlierGap(a, b) {
+    const [p, q] = [a, b].map((n) => {
+      const box = this.before.get(n);
+      return box && (this.looped.has(n) ? box : this.spaceOf(n, box));
+    });
+    return p && q ? gapBetween(p, q) : null;
   }
 
   /**
@@ -625,9 +735,19 @@ class Arrangement {
    * @param {GraphNode} b
    */
   distance(a, b) {
-    const [p, q] = [this.before.get(a), this.before.get(b)];
-    const earlier = p && q ? gapBetween(p, q) : this.gap;
+    const earlier = this.earlierGap(a, b) ?? this.gap;
     return earlier > 0 ? Math.min(this.gap, earlier) : this.gap;
+  }
+
+  /**
+   * Distance that two siblings may keep that did not move: loops can lie as they
+   * did, but the nodes must not touch.
+   * @param {GraphNode} a
+   * @param {GraphNode} b
+   */
+  accepted(a, b) {
+    if (!this.spaces.has(a) && !this.spaces.has(b)) return 0;
+    return gapBetween(boxOf(a), boxOf(b)) < 0 ? 0 : Math.min(0, this.earlierGap(a, b) ?? 0);
   }
 
   /**
@@ -640,10 +760,10 @@ class Arrangement {
     if (all.every((n) => this.isExact(n))) return;
     /** @type {SpatialIndex<GraphNode>} */
     const near = new SpatialIndex();
-    for (const n of all) near.add(boxOf(n), n);
+    for (const n of all) near.add(this.spaceOf(n), n);
     const queue = new Set(items.filter((n) => this.isChanged(n)));
     for (const n of all) {
-      const others = [...near.query(boxOf(n)), ...(this.bonds.get(n)?.keys() ?? [])];
+      const others = [...near.query(this.spaceOf(n)), ...(this.bonds.get(n)?.keys() ?? [])];
       this.work.spend(others.length);
       // The one further down or to the right makes way.
       if (others.some((o) => o !== n && n.x + n.y <= o.x + o.y && this.isTight(n, o))) queue.add(n);
@@ -716,15 +836,15 @@ class Arrangement {
     const [da, db] = [moves?.get(a) ?? 0, moves?.get(b) ?? 0];
     if (da === db && this.isAccepted(a, b)) return 0;
     // It takes along what stands in its way, so that the order stays.
-    const p = (da * sign > 0 ? swept : shifted)(boxOf(a), axis, da);
+    const p = (da * sign > 0 ? swept : shifted)(this.spaceOf(a), axis, da);
     const isMoved = da || db || this.isChanged(a) || this.isChanged(b);
     const distance = this.distance(a, b);
-    const enough = isMoved ? Math.min(CLOSE, distance) : 0;
+    const enough = isMoved ? Math.min(CLOSE, distance) : this.accepted(a, b);
     const bonds = this.bonds.get(a)?.get(b) ?? [];
     // Making room for one thing can bring them too close in another place.
     for (let need = 0; ;) {
       const at = db + sign * need;
-      const q = shifted(boxOf(b), axis, at);
+      const q = shifted(this.spaceOf(b), axis, at);
       let more = 0;
       this.work.spend(bonds.length);
       if (gapBetween(p, q) < enough - 0.01) more = distance + depth(p, q, dir);
@@ -777,7 +897,7 @@ class Arrangement {
     for (const [n, d] of moves) {
       cost += Math.abs(d) * this.weight(n);
       if (!area || !parent) continue;
-      const b = this.outer(parent, shifted(boxOf(n), axis, d));
+      const b = this.outer(parent, shifted(this.spaceOf(n), axis, d));
       if (exactParent && (b.x < area.x - 0.01 || b.y < area.y - 0.01)) return null;
       const out =
         axis === 0
@@ -1168,7 +1288,7 @@ class Arrangement {
       cost += dw + dh + back;
       for (const n of this.siblingsOf(g).query(inflate(next, this.gap))) {
         if (n === g) continue;
-        const b = boxOf(n);
+        const b = this.spaceOf(n);
         const gap = gapBetween(b, next);
         if (gap >= CLOSE || gapBetween(b, own) < CLOSE - 0.01) continue;
         cost += PUSH + PUSH_DISTANCE * (this.gap - gap) * this.weight(n);
@@ -1185,7 +1305,8 @@ class Arrangement {
     let index = this.siblings.get(group.parent);
     if (!index) {
       index = new SpatialIndex();
-      for (const n of this.childrenOf(group.parent)) if (this.held.has(n)) index.add(boxOf(n), n);
+      for (const n of this.childrenOf(group.parent))
+        if (this.held.has(n)) index.add(this.spaceOf(n), n);
       this.siblings.set(group.parent, index);
     }
     return index;
@@ -1216,6 +1337,7 @@ class Arrangement {
       g.data.titleBox = boxes[g.data.title];
     }
     const router = new Router(this.model, this.work);
+    router.after = this.after;
     /** @type {{ edge: GraphEdge, held: HeldRoute, from: Point, to: Point }[]} */
     const moved = [];
     /** @type {{ edge: GraphEdge, length: number }[]} */
@@ -1232,6 +1354,7 @@ class Arrangement {
     };
     const isSame =
       !this.input.isReduced &&
+      !this.hasNewLoops &&
       !changed.size &&
       !this.crowded.size &&
       this.model.edges.every((e) => e.hidden || this.input.routes.has(e));
@@ -1246,6 +1369,11 @@ class Arrangement {
       const start = held && endShift(from, held.from, held.points[0]);
       const end = held && endShift(to, held.to, held.points[held.points.length - 1]);
       if (!held || !start || !end) again(edge);
+      else if (
+        isBesideTab(from, held.from, held.points[0], start) ||
+        isBesideTab(to, held.to, held.points[held.points.length - 1], end)
+      )
+        again(edge);
       else if (start[0] || start[1] || end[0] || end[1])
         moved.push({ edge, held, from: start, to: end });
       else if (!isSame && this.isDirect(edge, held)) again(edge, retry);
@@ -1267,7 +1395,13 @@ class Arrangement {
     for (const { edge, held, from, to } of moved) {
       const pts = this.isDirect(edge, held) ? null : stretch(held.points, from, to);
       const isShared = (/** @type {GraphEdge} */ other) => this.shareLane(edge, other);
-      if (!pts || router.blocked(edge, pts, changed) || router.overlaps(pts, isShared)) {
+      const isInside = pts && isLoop(edge) && !isLoopBeside(pts, boxOf(this.endsOf(edge)[0]));
+      if (
+        !pts ||
+        isInside ||
+        router.blocked(edge, pts, changed) ||
+        router.overlaps(pts, isShared)
+      ) {
         again(edge);
         continue;
       }
@@ -1410,6 +1544,7 @@ class Arrangement {
       let box = at;
       if (!box) {
         const spots = alongPolyline(pts, size[0], size[1]);
+        if (isLoop(edge)) spots.unshift({ ...loopLabel(pts, size[0], size[1]), penalty: 0 });
         box = spots.find((s) => !isOnNode(s, router.leaves)) ?? spots[0];
       }
       edge.labelBox = { x: box.x, y: box.y, width: size[0], height: size[1] };
@@ -1562,6 +1697,19 @@ function cheapest(values, cost) {
   let best = values[0];
   for (const v of values) if (cost(v) < cost(best)) best = v;
   return best;
+}
+
+/**
+ * Whether a node got a tab and the end of a route would be beside it.
+ * @param {GraphNode} node
+ * @param {Box} old Box of the node that the route belongs to.
+ * @param {Point} p
+ * @param {Point} shift
+ */
+function isBesideTab(node, old, p, shift) {
+  if (!hasTab(node) || (isClose(old.w, node.width) && isClose(old.h, node.height))) return false;
+  const isRight = isClose(p[0] + shift[0], node.x + node.width);
+  return isRight && p[1] + shift[1] < slideRange(node, 1, true)[0];
 }
 
 /**
