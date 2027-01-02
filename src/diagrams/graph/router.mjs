@@ -52,25 +52,30 @@ const SIDEWAYS = 20;
 const CORNER = 50;
 
 /**
- * How carefully to search. Costs are found exactly when there is enough work
- * left for the length of all remaining routes. With less, a search heads for its
- * goal more directly (`greed` weighs the remaining way, so a route costs at most
- * that much more than the best one), on fewer grid lines and in a smaller window.
+ * How carefully to search. The first one finds the cheapest routes. The others
+ * are for a diagram that would use up the work: a search heads for its goal more
+ * directly (`greed` weighs the remaining way, so a route costs at most that much
+ * more than the best one), on fewer grid lines and in a smaller window.
  * @typedef {object} Effort
- * @property {number} from Work per pixel of remaining distance that it needs.
+ * @property {number} cost Measured work, as a share of the first one.
  * @property {number} greed
  * @property {number} lines Grid lines per axis. A larger grid is thinned out.
  * @property {number} window Largest second window around the two ends.
  */
 /** @type {readonly Effort[]} */
 const EFFORTS = Object.freeze([
-  { from: 10.5, greed: 1, lines: 320, window: Infinity },
-  { from: 6, greed: 1.1, lines: 320, window: Infinity },
-  { from: 3.5, greed: 1.25, lines: 320, window: Infinity },
-  { from: 2, greed: 1.5, lines: 160, window: 250 },
-  { from: 0.8, greed: 1.5, lines: 60, window: 90 },
-  { from: 0, greed: 1.5, lines: 24, window: 90 },
+  { cost: 1, greed: 1, lines: 320, window: Infinity },
+  { cost: 0.85, greed: 1.1, lines: 320, window: Infinity },
+  { cost: 0.65, greed: 1.25, lines: 320, window: Infinity },
+  { cost: 0.35, greed: 1.5, lines: 160, window: 250 },
+  { cost: 0.06, greed: 1.5, lines: 60, window: 90 },
+  { cost: 0.03, greed: 1.5, lines: 24, window: 90 },
 ]);
+
+/** Work that is left when enough is used to tell how much the routes need. */
+const MEASURED = 0.9;
+/** The estimate has to be so much above the work that is left before routes get worse. */
+const TOLERANCE = 1.3;
 
 /** Shapes whose outline leaves the corners of their box empty. */
 const ROUNDED = new Set(["cloud", "database", "queue", "storage"]);
@@ -109,13 +114,15 @@ export function encloses(outer, inner) {
 export class Router {
   /**
    * @param {GraphModel} model Nodes and groups with their final position.
-   * @param {{ spend: (steps: number) => void }} work
+   * @param {{ left: number, spend: (steps: number) => void }} work
    */
   constructor(model, work) {
     this.model = model;
     this.work = work;
     this.lr = model.direction === "LR";
     this.effort = EFFORTS[0];
+    /** Work and length of what {@link plan} looks after, `done` as if all of it was searched with the first effort. */
+    this.progress = { limit: 0, ahead: 0, done: 0 };
     /** @type {SpatialIndex<GraphNode>} */
     this.leaves = new SpatialIndex();
     /** @type {SpatialIndex<GraphNode>} */
@@ -223,11 +230,29 @@ export class Router {
   }
 
   /**
-   * Choose how carefully the next routes are searched.
-   * @param {number} share Work that is left for each pixel of remaining distance.
+   * Start with a list of routes that share the work that is left.
+   * @param {number} length Length of all of them.
    */
-  plan(share) {
-    this.effort = EFFORTS.find((e) => share >= e.from) ?? EFFORTS[EFFORTS.length - 1];
+  begin(length) {
+    this.effort = EFFORTS[0];
+    this.progress = { limit: this.work.left, ahead: length, done: 0 };
+  }
+
+  /**
+   * Choose how carefully the next route is searched: as well as possible, until
+   * what the routes so far needed for their length shows that the work that is
+   * left is not enough for the others.
+   * @param {number} ahead Length of the routes that are still missing.
+   */
+  plan(ahead) {
+    const { progress: p } = this;
+    const { left } = this.work;
+    p.done += (p.ahead - ahead) * this.effort.cost;
+    p.ahead = ahead;
+    if (left >= p.limit * MEASURED) return;
+    const need = ((p.limit - left) / p.done) * ahead;
+    if (need <= left * TOLERANCE) this.effort = EFFORTS[0];
+    else this.effort = EFFORTS.find((e) => need * e.cost <= left) ?? EFFORTS[EFFORTS.length - 1];
   }
 
   /**

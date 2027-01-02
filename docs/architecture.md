@@ -76,11 +76,13 @@ the result does not depend on the machine. If it needs too much, or finds no
 place or route, ELK lays out the whole diagram and a diagnostic says why.
 
 Chosen positions have no such way back, so there the routes that were found stay.
-The router compares the work that is left with the length of all routes that are
-still missing. While there is enough it finds the best ways, then it searches less
-and less carefully. Edges that get nothing, or have no way at all, become straight
-lines, marked with `direct` in the snapshot. The next render checks that such a line
-is still the same one and keeps it, until a node near it changes.
+The router finds the best ways it can, and measures how much work they need for
+their length. Only when what is left is clearly too little for the edges that are
+still missing, it searches less carefully. Edges that get nothing, or have no way
+at all, become straight lines, marked with `direct` in the snapshot. Nothing is
+searched for an unchanged input. When anything is different, these lines are tried
+again at the end, with a small part of the work, so that a small change in a large
+diagram stays fast.
 
 ## Collapsed groups
 

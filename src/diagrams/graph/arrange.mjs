@@ -1164,6 +1164,7 @@ class Arrangement {
     open.sort((a, b) => a.length - b.length);
     let ahead = open.reduce((sum, o) => sum + o.length + ROUTE_LENGTH, 0);
     let isUsedUp = false;
+    router.begin(ahead);
     const find = (/** @type {GraphEdge} */ edge) => {
       if (isUsedUp && edge.from !== edge.to) return null;
       try {
@@ -1177,7 +1178,7 @@ class Arrangement {
       }
     };
     for (const { edge, length } of open) {
-      router.plan(this.work.left / ahead);
+      if (this.exact.length) router.plan(ahead);
       ahead -= length + ROUTE_LENGTH;
       const pts = find(edge);
       if (!pts && !this.exact.length)

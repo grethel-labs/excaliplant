@@ -51,7 +51,7 @@ warmup(); // fire and forget at start-up; optionally `await warmup()`
 | Nodes | Without positions | First render with positions | Next render |
 | ----- | ----------------- | --------------------------- | ----------- |
 | 150   | 133 ms            | 606 ms                      | 10 ms       |
-| 300   | 370 ms            | 925 ms                      | 19 ms       |
+| 300   | 410 ms            | 1.1 s                       | 19 ms       |
 | 1000  | 13 s              | 1.3 s                       | 75 ms       |
 
 ## Very dense diagrams
