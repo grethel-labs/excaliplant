@@ -43,6 +43,26 @@ warmup(); // fire and forget at start-up; optionally `await warmup()`
 | 200   | 330 ms     | 5 ms                  | 360 ms              | 44 ms              |
 | 1000  | 4.2 s      | 27 ms                 | 4.9 s               | 0.8 s              |
 
+## Very dense diagrams
+
+ELK's regular node placement walks recursively through a helper graph with a node for every node, label and
+edge, and for every layer an edge passes. In a dense diagram this walk needs more call stack than the JavaScript
+engine has: with 138 nodes and 330 edges it is more than 10,000 calls deep. The walk does end, but the stack is
+too small for it. `src/diagrams/graph/elk_runner.mjs` then runs ELK a second time with two other options, and a
+diagnostic says so:
+
+- `nodePlacement.strategy: LINEAR_SEGMENTS`, which does not have this walk. The drawing gets wider.
+- `cycleBreaking.strategy: GREEDY`, which gives dense diagrams fewer layers. The second attempt is faster with it
+  and fewer edges point upwards.
+
+If the second attempt overflows too, `render()` rejects with an `ExcaliplantError` with code
+`LAYOUT_TOO_COMPLEX`, which names the numbers of nodes and edges. This is the case for thousands of nodes that
+are all connected.
+
+How deep the stack is depends on the engine: Firefox allows more than Chrome and Node. So for a diagram near the limit
+they can draw different layouts. A deeper stack does not make such a diagram faster. Where the walk just fits, the
+regular placement can take minutes.
+
 ## Numbers
 
 Node 22, 2 cores, Linux, a noisy shared machine; medians of 7 runs (each in a fresh process), measured on a
