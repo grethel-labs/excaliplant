@@ -709,7 +709,7 @@ export class Router {
       while (stops[at] < r.c - 1e-6) at++;
       out[Math.max(0, at - 1)] += r.cross;
     }
-    this.work.spend((scene.walls.length + i - first + k - start + n) >> 4);
+    this.work.spend((scene.walls.length + scene.patches.length + i - first + k - start + n) >> 4);
     for (const p of scene.patches)
       if (c > p.lo[axis] && c < p.hi[axis]) along(p.lo[m], p.hi[m], COVERED);
     return out;
