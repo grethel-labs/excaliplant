@@ -10,6 +10,7 @@ import { shape as shapeDef } from "../../draw/shapes.mjs";
 import { roleStyle } from "../../draw/theme.mjs";
 import { explicitSkinText } from "../../syntax/skin.mjs";
 import { GROUP_PADDING, groupMinimum, groupTop, tidyRoutes } from "./route.mjs";
+import { LOOP_REACH, growForLoops, isLoop, loopsOf, spreadLoops } from "./loops.mjs";
 import { runElk } from "./elk_runner.mjs";
 import { planComponents } from "./components.mjs";
 import { arrangeGraph } from "./arrange.mjs";
@@ -337,6 +338,7 @@ const LAYER_SPACING = 64;
  */
 export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
+  growForLoops(model);
   sizeEdges(model, theme);
   const { shown, hidden } = readPositions(runtime.positions, model, runtime.diagnostics);
   await placeGraph(model, options, runtime, shown);
@@ -530,6 +532,7 @@ async function elkLayout(model, options, runtime, packing) {
   const IN = lr ? "WEST" : "NORTH";
   const OUT = lr ? "EAST" : "SOUTH";
   const SIDES = lr ? ["SOUTH", "NORTH"] : ["EAST", "WEST"];
+  const loops = loopsOf(model);
   for (const n of visible) {
     const kind = n.data.ports;
     if (kind !== "decision" && kind !== "bar") continue;
@@ -552,6 +555,13 @@ async function elkLayout(model, options, runtime, packing) {
         portOf.set(`${e.id}:from`, id);
       }
     }
+    // Where ELK leads the loops of other nodes, or else opposite.
+    const side = list.some((p) => p.side === SIDES[1]) ? SIDES[0] : SIDES[1];
+    for (const e of loops.get(n.id) ?? [])
+      for (const end of ["from", "to"]) {
+        list.push({ id: `${e.id}@${end}`, side });
+        portOf.set(`${e.id}:${end}`, `${e.id}@${end}`);
+      }
     ports.set(n.id, list);
   }
 
@@ -570,7 +580,7 @@ async function elkLayout(model, options, runtime, packing) {
     const wanted = [];
     for (const e of model.edges) {
       for (const end of /** @type {const} */ (["from", "to"])) {
-        if (e[end] !== n.id || e.from === e.to) continue;
+        if (e[end] !== n.id || isLoop(e)) continue;
         const outgoing = end === "from";
         const side = lr ? (outgoing ? "EAST" : "WEST") : outgoing ? "SOUTH" : "NORTH";
         wanted.push({ id: `${e.id}@${end}@icon`, side, outgoing });
@@ -587,6 +597,14 @@ async function elkLayout(model, options, runtime, packing) {
       const y = w.side === "NORTH" ? 0 : w.side === "SOUTH" ? n.height : ih / 2 + spread;
       list.push({ id: w.id, x, y, side: w.side });
     }
+    for (const e of loops.get(n.id) ?? [])
+      for (const end of ["from", "to"]) {
+        const id = `${e.id}@${end}@icon`;
+        const part = end === "from" ? 1 / 3 : 2 / 3;
+        const [x, y] = lr ? [left + iw * part, 0] : [left, ih * part];
+        list.push({ id, x, y, side: SIDES[1] });
+        portOf.set(`${e.id}:${end}`, id);
+      }
     if (list.length) iconPorts.set(n.id, list);
   }
 
@@ -613,6 +631,8 @@ async function elkLayout(model, options, runtime, packing) {
     "elk.layered.spacing.edgeNodeBetweenLayers": "32",
     "elk.layered.spacing.edgeEdgeBetweenLayers": "12",
     "elk.spacing.labelLabel": "4",
+    // Room for the head of a loop.
+    ...(loops.size && { "elk.spacing.nodeSelfLoop": String(LOOP_REACH) }),
   };
 
   /** @param {GraphNode} n @returns {any} */
@@ -629,7 +649,14 @@ async function elkLayout(model, options, runtime, packing) {
           // edges inside containers keep room for a full arrowhead.
           ...spacing,
           "elk.nodeSize.constraints": "MINIMUM_SIZE",
-          "elk.nodeSize.minimum": `(${minWidth}, ${minHeight})`,
+          // ELK turns a diagram that runs down by 90 degrees and forgets to turn
+          // these two for nodes with content.
+          ...(lr || !kids.length
+            ? { "elk.nodeSize.minimum": `(${minWidth}, ${minHeight})` }
+            : {
+                "elk.nodeSize.minimum": `(${minHeight}, ${minWidth})`,
+                "elk.contentAlignment": "V_CENTER",
+              }),
         },
         children: kids.map(toElk),
       };
@@ -838,6 +865,7 @@ function applyElkLayout(model, result) {
   };
   nested(result);
   if (model.direction === "LR") for (const e of model.edges) endAtOutline(e, model);
+  spreadLoops(model);
   tidyRoutes(model);
 }
 

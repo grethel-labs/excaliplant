@@ -3,12 +3,20 @@
  * @module diagrams/graph/draw
  */
 
-import { shape as shapeDef, arc, folderTab } from "../../draw/shapes.mjs";
+import {
+  folderOutline,
+  meetOutline,
+  rectangle,
+  shape as shapeDef,
+  arc,
+  folderTab,
+} from "../../draw/shapes.mjs";
 import { roleStyle, themeColor } from "../../draw/theme.mjs";
 import { TRANSPARENT, mixColors } from "../../syntax/color.mjs";
 import { identifyGraph } from "../../model/identity.mjs";
 import { Obstacles, alongPolyline, nearEnd, segmentInBox } from "../../layout/labels.mjs";
-import { tabWidth } from "./route.mjs";
+import { isLoop } from "./loops.mjs";
+import { hasTab, tabWidth } from "./route.mjs";
 import { drawToggle, isCollapsedFolder } from "./toggle.mjs";
 import { collapsedContent } from "./content.mjs";
 import { drawMarks } from "../../draw/marks.mjs";
@@ -71,8 +79,8 @@ export function drawGraph(model, canvas) {
     if (!from || !to || from.hidden || to.hidden) continue;
     /** @type {[number, number][]} */
     const pts = edge.points.map((p) => [p[0], p[1]]);
-    pts[0] = clip(pts[0], pts[1], from);
-    pts[pts.length - 1] = clip(pts[pts.length - 1], pts[pts.length - 2], to);
+    pts[0] = clip(pts[0], pts[1], from, edge);
+    pts[pts.length - 1] = clip(pts[pts.length - 1], pts[pts.length - 2], to, edge);
     visible.push({ edge, from, to, pts });
     obstacles.addPolyline(pts, { owner: edge.id });
     if (edge.startHead) obstacles.addHead(pts[0], pts[1]);
@@ -404,7 +412,9 @@ export function drawNode(node, canvas, theme, headers = null) {
 function drawContainer(node, canvas, style, textColor, headers = null) {
   const { x, y, width: w, height: h } = node;
   const geo = node.data.geo;
-  const def = shapeDef(node.shape === "package" ? "rectangle" : node.shape);
+  // An icon such as an actor cannot hold anything, so it gets a frame as a group.
+  const named = shapeDef(node.shape);
+  const def = named.label === "below" ? shapeDef("rectangle") : named;
   let id;
   // Title plates match what lies below them: the container's own fill, else
   // (unfilled frames, packages …) the fill of the container around it.
@@ -467,7 +477,7 @@ function drawContainer(node, canvas, style, textColor, headers = null) {
   id = def.draw(canvas, x, y, w, h, style);
   let ty = y + 8 + (node.shape === "node" ? 10 : 0) + (node.shape === "cloud" ? 14 : 0);
   if (node.shape === "frame") {
-    const lw = Math.max(...geo.blocks.map((/** @type {any} */ b) => b.width)) + 20;
+    const lw = Math.max(0, ...geo.blocks.map((/** @type {any} */ b) => b.width)) + 20;
     const lh =
       geo.blocks.reduce((/** @type {number} */ s, /** @type {any} */ b) => s + b.height, 0) + 8;
     canvas.line(
@@ -727,27 +737,43 @@ function drawVisibility(canvas, vis, cx, cy, theme) {
 }
 
 /**
+ * Outline of a node or group that does not fill its box.
+ * @param {GraphNode} node
+ */
+function outlineOf(node) {
+  const { x, y, width, height } = node;
+  if (hasTab(node))
+    return folderOutline(x, y, width, height, tabWidth(node), node.data.geo.headerHeight, 8);
+  return shapeDef(node.shape).outline?.(x, y, width, height) ?? null;
+}
+
+/**
  * Move a route endpoint from the bounding box onto curved outlines.
  * @param {[number, number]} p Endpoint on the bounding box.
  * @param {[number, number]} q Neighbour point.
  * @param {GraphNode} node
+ * @param {import("../../model/graph.mjs").GraphEdge} edge
  * @returns {[number, number]}
  */
-function clip(p, q, node) {
+function clip(p, q, node, edge) {
   const geo = node.data.geo;
   if (geo?.placement === "below") {
     // Horizontal approaches at icon height attach to the icon, not the label block.
     const [iw, ih] = geo.icon;
     const left = node.x + (node.width - iw) / 2;
+    if (isLoop(edge)) {
+      const icon = rectangle(left, node.y, iw, ih);
+      const label = rectangle(node.x, node.y + ih, node.width, node.height - ih);
+      return meetOutline([icon, label], p, q) ?? p;
+    }
     if (Math.abs(p[1] - q[1]) < 0.01 && p[1] <= node.y + ih)
       return [q[0] < p[0] ? left : left + iw, p[1]];
     return p;
   }
-  if (isCollapsedFolder(node)) {
-    const tab = folderTab(node.width);
-    const isBeside = p[0] === q[0] && p[1] === node.y && p[0] > node.x + tab.width;
-    return isBeside ? [p[0], p[1] + tab.height] : p;
-  }
+  // Other lines at nodes end at the box, except at the round shapes below.
+  const isExactEnd = node.container || node.data.toggle || isLoop(edge);
+  const outline = isExactEnd ? outlineOf(node) : null;
+  if (outline) return meetOutline(outline, p, q) ?? p;
   const round =
     node.shape === "usecase" ||
     node.shape === "circle" ||
@@ -799,8 +825,8 @@ export function drawEdge(
   /** @type {[number, number][]} */
   const pts = points ?? edge.points.map((p) => [p[0], p[1]]);
   if (!points && pts.length >= 2) {
-    pts[0] = clip(pts[0], pts[1], from);
-    pts[pts.length - 1] = clip(pts[pts.length - 1], pts[pts.length - 2], to);
+    pts[0] = clip(pts[0], pts[1], from, edge);
+    pts[pts.length - 1] = clip(pts[pts.length - 1], pts[pts.length - 2], to, edge);
   }
   const strokeWidth =
     edge.thickness ?? (edge.bold ? s.strokeWidth * 1.8 : edge.role === "note" ? 1 : s.strokeWidth);

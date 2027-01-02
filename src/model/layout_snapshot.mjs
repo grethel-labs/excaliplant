@@ -5,6 +5,7 @@
  */
 
 import { SNAPSHOT_LIMITS } from "../core/limits.mjs";
+import { segmentInBox } from "../layout/labels.mjs";
 import { identifyGraph } from "./identity.mjs";
 import { openTables } from "./collapsed_layout.mjs";
 import { Invalid, box, coordinate, has, own, point, preview, record } from "./snapshot_values.mjs";
@@ -140,6 +141,20 @@ export function readLayout(value, model) {
 }
 
 /**
+ * Whether the route of an edge from a node to itself is a loop beside the node.
+ * @param {[number, number][]} points
+ * @param {import("../layout/labels.mjs").Box} box
+ */
+export function isLoopBeside(points, { x, y, w, h }) {
+  const isFlat = [0, 1].some((axis) => {
+    const all = points.map((p) => p[axis]);
+    return Math.max(...all) - Math.min(...all) < 1;
+  });
+  const inside = { x: x + 1.5, y: y + 1.5, w: w - 3, h: h - 3 };
+  return !isFlat && points.every((p, i) => !i || segmentInBox(points[i - 1], p, inside) <= 0.5);
+}
+
+/**
  * @param {object} root
  * @param {GraphModel} model
  * @param {ReturnType<typeof readLayout>} out
@@ -237,10 +252,14 @@ function readNodes(root, model, out) {
     if (!Array.isArray(points) || points.length < 2 || points.length > SNAPSHOT_LIMITS.maxPoints)
       throw new Invalid(`${where} has no usable route`);
     const label = own(item, "label");
+    const route = Array.from(points, (p) => point(p, where));
+    const ends = tables.ends.get(e.id) ?? { from: fromBox, to: toBox };
+    // Earlier versions stored a line without a length for an edge from a node to itself.
+    if (e.from === e.to && !isLoopBeside(route, ends.from)) continue;
     out.routes.set(e, {
-      points: Array.from(points, (p) => point(p, where)),
+      points: route,
       label: label === undefined || label === null ? null : box(record(label, where), where),
-      ...(tables.ends.get(e.id) ?? { from: fromBox, to: toBox }),
+      ...ends,
       ...(own(item, "direct") === true && { direct: true }),
     });
   }

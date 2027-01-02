@@ -644,6 +644,48 @@ b --> b
   assert.equal(Object.prototype.x, undefined);
 });
 
+test("layout snapshots: loops with any route get one that can be drawn", async () => {
+  const source = "@startuml\nclass A\nclass B\nA --> B\nA --> A : again\nA --> A\n@enduml";
+  const { layout } = await render(source);
+  const { width } = layout.nodes.A;
+  const routes = [
+    [],
+    [[0, 0]],
+    [
+      [0, 0],
+      [0, 0],
+    ],
+    [
+      [0, 0],
+      [1e6, -1e6],
+    ],
+    Array.from({ length: 200 }, (_, i) => [i % 2, i % 3]),
+    layout.edges["A->A#1"].points.map(([x]) => [x, 0]),
+    layout.edges["A->A#1"].points.map(([x, y], i) => (i % 3 ? [x - 1e6, y] : [x, y])),
+    // Inside the node, and through it to the other side.
+    layout.edges["A->A#1"].points.map(([x, y], i) => (i % 3 ? [x + width / 2, y] : [x, y])),
+    layout.edges["A->A#1"].points.map(([x, y], i) => (i % 3 ? [x + width + 40, y] : [x, y])),
+  ];
+  for (const points of routes) {
+    const previousLayout = structuredClone(layout);
+    for (const id of ["A->A#1", "A->A#2"]) previousLayout.edges[id].points = points;
+    const result = await render(source, { previousLayout });
+    for (const id of ["A->A#1", "A->A#2"]) {
+      const [xs, ys] = [0, 1].map((k) => result.layout.edges[id].points.map((p) => p[k]));
+      for (const v of [xs, ys]) assert.ok(Math.max(...v) - Math.min(...v) >= 1, `${points}`);
+      // Every part of the loop lies beside the node.
+      const { x, y, width: w, height: h } = result.layout.nodes.A;
+      for (let i = 1; i < xs.length; i++) {
+        const [left, right] = [Math.min(xs[i - 1], xs[i]), Math.max(xs[i - 1], xs[i])];
+        const [top, bottom] = [Math.min(ys[i - 1], ys[i]), Math.max(ys[i - 1], ys[i])];
+        const isBeside = right <= x + 1 || left >= x + w - 1 || bottom <= y + 1 || top >= y + h - 1;
+        assert.ok(isBeside, `${points}`);
+      }
+    }
+    assert.doesNotMatch(await result.toSvg({ embedFont: false }), /NaN|Infinity/);
+  }
+});
+
 test("layout snapshots: unknown entries cost nothing, and the snapshot is only read", async () => {
   const source = "@startuml\nclass A\nclass B\nA --> B : uses\n@enduml";
   const fresh = await render(source);

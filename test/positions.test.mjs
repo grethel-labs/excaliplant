@@ -480,7 +480,7 @@ test("a new loop avoids its neighbours, or covers as little as possible", async 
   // New edges get a route, the others keep theirs.
   const nodes = ["a", "right", "left", "above", "below"].map((id) => ({ id, label: "N" }));
   const box = (x, y) => ({ x, y, width: 80, height: 44, parent: null });
-  const loopWith = async (direction, places) => {
+  const loopWith = async (direction, places, positions) => {
     const used = nodes.filter(({ id }) => id === "a" || places[id]);
     const layout = {
       version: 1,
@@ -492,7 +492,7 @@ test("a new loop avoids its neighbours, or covers as little as possible", async 
     };
     const result = await renderGraph(
       { version: 1, direction, nodes: used, edges: [{ from: "a", to: "a" }] },
-      { previousLayout: layout },
+      { previousLayout: layout, positions },
     );
     const around = Object.keys(places).map((id) => result.layout.nodes[id]);
     const { points } = result.layout.edges["a->a#1"];
@@ -513,7 +513,9 @@ test("a new loop avoids its neighbours, or covers as little as possible", async 
     }
     // One corner is covered above, and everywhere else the whole loop is.
     const most = { ...close, above: box(-55, -54) };
-    const covered = await loopWith(direction, most);
+    assert.equal(await loopWith(direction, most), 0, `${direction}, neighbours make way`);
+    // With positions they cannot.
+    const covered = await loopWith(direction, most, { a: { x: 0, y: 0 }, ...most });
     assert.ok(covered > 0 && covered < 40, `${direction}, little room: ${covered}`);
   }
 });
@@ -954,6 +956,21 @@ test("a direct line ends when its node is free again", async () => {
   assert.ok(isOrthogonal(removed), "the node was removed");
   const back = { positions: OVER_B, previousLayout: stored(moved.layout) };
   assert.equal((await renderGraph(COVERED, back)).layout.edges.ab.direct, true);
+});
+
+test("a new loop at another node counts as a change for direct lines", async () => {
+  const data = { ...COVERED, nodes: [...COVERED.nodes, { id: "c" }] };
+  const { layout } = await renderGraph(data, { positions: OVER_B });
+  const loop = { ...data, edges: [...data.edges, { from: "c", to: "c" }] };
+  for (const [graph, expected] of [
+    [data, []],
+    [loop, ["a->b"]],
+  ]) {
+    const { ids } = await countRoutes(() =>
+      renderGraph(graph, { positions: OVER_B, previousLayout: stored(layout) }),
+    );
+    assert.deepEqual(ids, expected);
+  }
 });
 
 test("a direct line whose ends move together is searched again or keeps its mark", async () => {

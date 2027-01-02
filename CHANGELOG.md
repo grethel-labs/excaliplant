@@ -49,6 +49,11 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 ### Fixed
 
 - Dense graph diagrams that overflowed the call stack of the layout engine are drawn with simpler layout settings, and a diagnostic says so. If that fails too, the error `LAYOUT_TOO_COMPLEX` names the numbers of nodes and edges and what to do. See [Very dense diagrams](docs/performance.md#very-dense-diagrams).
+- An edge from a node or group to itself is drawn as a loop beside it, with room for its heads and label. It was an arrow without a length. Several loops lie around each other, and they look the same with `previousLayout`.
+- Lines at groups end at the border that is drawn, also beside the tab of a package or folder and at clouds, databases, hexagons and other outlines. They ended in the air there. Groups whose shape is a picture, such as an actor, get a frame.
+- Lines that make way for the title of a group no longer end up on top of each other or of other lines.
+- Groups with an empty label render with every shape; a `frame` failed with "non-finite width".
+- A long title makes a group in a diagram that runs down wide enough. It made the group tall.
 - TypeScript projects without `@types/node` compile with `skipLibCheck: false`: the types of `toPng()` name `Buffer` only where Node's types are loaded.
 - `./preprocess`, `./registry`, `./markdown`, `./markdown-it`, `./remark` and `./mcp` publish TypeScript types. The types of `./mcp` need `@types/node`.
 - Large graph diagrams with many stored positions stay fast: an unchanged input with its own `previousLayout` keeps every edge instead of routing them again, and the first render needs far fewer steps. When the work limit is reached, the routes that were found stay.

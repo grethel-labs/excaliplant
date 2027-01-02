@@ -11,6 +11,16 @@
 
 import { segmentInBox } from "../../layout/labels.mjs";
 import { SpatialIndex } from "../../layout/spatial.mjs";
+import {
+  LOOP_GAP,
+  LOOP_REACH,
+  loopHalves,
+  loopLabel,
+  loopRange,
+  loopRoute,
+  loopSide,
+  loopsOf,
+} from "./loops.mjs";
 import { HEAD_ROOM, normalizeRoute, slideRange, tabWidth } from "./route.mjs";
 
 /** @typedef {import("../../layout/labels.mjs").Box} Box */
@@ -133,6 +143,12 @@ export class Router {
     this.marks = new SpatialIndex();
     /** Ends of the finished routes by node. @type {Map<string, Point[]>} */
     this.ends = new Map();
+    /** Finished edges from a node to itself. @type {Map<GraphNode, GraphEdge[]>} */
+    this.loops = new Map();
+    /** Edges from a node to itself, also open ones. @type {Map<string, number> | null} */
+    this.counts = null;
+    /** Nodes with earlier loops at the right, or for LR at the bottom. @type {Set<GraphNode>} */
+    this.after = new Set();
     for (const n of model.nodes.values()) {
       if (n.removed) continue;
       (n.container ? this.groups : this.leaves).add(boxOf(n), n);
@@ -156,6 +172,12 @@ export class Router {
       const list = this.ends.get(id);
       if (list) list.push(p);
       else this.ends.set(id, [p]);
+    }
+    const node = edge.from === edge.to && this.model.nodes.get(edge.from);
+    if (node) {
+      const loops = this.loops.get(node);
+      if (loops) loops.push(edge);
+      else this.loops.set(node, [edge]);
     }
     const l = edge.labelBox;
     if (l) this.mark({ x: l.x, y: l.y, w: l.width, h: l.height });
@@ -257,6 +279,20 @@ export class Router {
   }
 
   /**
+   * How many finished routes a route crosses.
+   * @param {Point[]} pts
+   */
+  crossings(pts) {
+    let count = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      const axis = a[0] === b[0] ? 0 : 1;
+      for (const s of this.lines.query(spanBox(a, b))) if (s.a[axis] !== s.b[axis]) count++;
+    }
+    return count;
+  }
+
+  /**
    * Find a route.
    * @param {GraphEdge} edge
    * @returns {Point[] | null} null when nodes enclose one of the ends.
@@ -338,7 +374,7 @@ export class Router {
         clear = (node.width - icon[0]) / 2;
         edgeAt += first ? clear : node.width - clear;
       } else if (!first) edgeAt += m === 0 ? node.width : node.height;
-      let [lo, hi] = endRange(node, axis);
+      let [lo, hi] = endRange(node, axis, side === "E");
       const centre = (lo + hi) / 2;
       if (kind === "decision" || node.shape === "port") lo = hi = centre;
       const taken = (this.ends.get(node.id) ?? [])
@@ -742,38 +778,63 @@ export class Router {
   }
 
   /**
-   * An edge from a node to itself, on the first side with room, or with the most room.
+   * An edge from a node to itself, on the first side with room, or with the most
+   * room. It lies around the loops that this side already has, as ELK leads them.
    * @param {GraphEdge} edge
    * @param {GraphNode} node
+   * @param {(node: GraphNode) => boolean} [canMove] Which nodes and groups can make way for the loop.
    * @returns {Point[]}
    */
-  loop(edge, node) {
-    const reach = HEAD_ROOM + 2;
+  loop(edge, node, canMove = () => false) {
+    const others = this.loops.get(node) ?? [];
+    this.counts ??= new Map([...loopsOf(this.model)].map(([id, list]) => [id, list.length]));
+    const count = this.counts.get(node.id) ?? 1;
+    this.work.spend(others.length);
     /** @type {Point[][]} */
     const options = [];
+    const crowded = new Set();
     for (const axis of this.lr ? [0, 1] : [1, 0]) {
-      const [lo, hi] = slideRange(node, axis);
-      const half = Math.min(24, (hi - lo) / 2);
-      const mid = (lo + hi) / 2;
-      const icon = node.data.geo?.placement === "below" ? node.data.geo.icon : null;
-      for (const first of [false, true]) {
-        const [pos, size] = axis === 1 ? [node.x, node.width] : [node.y, node.height];
-        const border = first ? pos : pos + size;
-        const start = icon && axis === 1 ? pos + (size + (first ? -1 : 1) * icon[0]) / 2 : border;
-        const out = border + (first ? -reach : reach);
-        /** @type {Point[]} */
-        const pts = [
-          [start, mid - half],
-          [out, mid - half],
-          [out, mid + half],
-          [start, mid + half],
-        ];
-        options.push(axis === 1 ? pts : pts.map(([a, b]) => [b, a]));
+      const m = 1 - axis;
+      const border = m === 0 ? [node.x, node.x + node.width] : [node.y, node.y + node.height];
+      for (const isAfter of [false, true]) {
+        const dir = isAfter ? 1 : -1;
+        const [lo, hi] = loopRange(node, axis, isAfter, count);
+        const middle = (lo + hi) / 2;
+        const inside = others.filter((e) => dir * (e.points[1][m] - border[Number(isAfter)]) > 0);
+        let reach = LOOP_REACH;
+        let taken = 0;
+        for (const { points, labelBox: l } of inside) {
+          const far = [points[1][m]];
+          if (l) far.push(...(m === 0 ? [l.x, l.x + l.width] : [l.y, l.y + l.height]));
+          for (const v of far)
+            reach = Math.max(reach, dir * (v - border[Number(isAfter)]) + LOOP_GAP);
+          for (const p of points) taken = Math.max(taken, Math.abs(p[axis] - middle));
+        }
+        const halves = loopHalves(Math.max(count, inside.length + 1), hi - lo);
+        const half = halves.find((h) => !inside.length || h > taken + 8);
+        // A side without room for one more end is the last choice.
+        const pts = loopRoute(
+          axis,
+          loopSide(node, axis, isAfter),
+          border[Number(isAfter)] + dir * reach,
+          middle,
+          half ?? halves[halves.length - 1],
+        );
+        if (half === undefined) crowded.add(pts);
+        options.push(pts);
       }
     }
-    /** Length inside other nodes, inside groups that do not hold the node, and on other lines. @param {Point[]} pts */
+    // The first two options are the left and right, or for LR the top and bottom.
+    if (this.after.has(node)) options.unshift(...options.splice(1, 1));
+    const text = edge.label ? edge.data.labelLayout : null;
+    /**
+     * Length inside other nodes, inside groups that do not hold the node, whether it lies on
+     * other lines, whether nodes have to move, and crossings with the loop or its label.
+     * @param {Point[]} pts
+     */
     const faults = (pts) => {
-      let [nodes, groups] = [0, 0];
+      let [nodes, groups, moved] = [0, 0, 0];
+      let crossings = this.crossings(pts);
       for (let i = 1; i < pts.length; i++) {
         const [a, b] = [pts[i - 1], pts[i]];
         const near = [...this.leaves.query(spanBox(a, b)), ...this.groups.query(spanBox(a, b))];
@@ -781,11 +842,20 @@ export class Router {
         for (const n of near) {
           if (n === node || encloses(n, node) || encloses(node, n)) continue;
           const length = Math.max(0, segmentInBox(a, b, inflate(boxOf(n), -1.5)) - 0.5);
-          if (n.container) groups += length;
+          if (canMove(n)) moved ||= Number(length > 0);
+          else if (n.container) groups += length;
           else nodes += length;
         }
       }
-      return [nodes, groups, this.overlaps(pts) ? 1 : 0];
+      if (text) {
+        const { x, y, w, h } = loopLabel(pts, text.width, text.height);
+        for (const n of this.leaves.query({ x, y, w, h }))
+          if (n !== node && canMove(n)) moved = 1;
+          else if (n !== node) nodes += 1;
+        crossings += this.lines.query({ x, y, w, h }).length;
+      }
+      const isOnLine = crowded.has(pts) || this.overlaps(pts);
+      return [nodes, groups, Number(isOnLine), moved, crossings];
     };
     let best = options[0];
     let least = faults(best);
@@ -802,10 +872,11 @@ export class Router {
  * Where an end may sit on a side of a node.
  * @param {GraphNode} node
  * @param {number} axis
+ * @param {boolean} isRight
  * @returns {[number, number]}
  */
-function endRange(node, axis) {
-  if (!ROUNDED.has(node.shape)) return slideRange(node, axis);
+function endRange(node, axis, isRight) {
+  if (!ROUNDED.has(node.shape)) return slideRange(node, axis, isRight);
   const [at, size] = axis === 0 ? [node.x, node.width] : [node.y, node.height];
   return [at + size * 0.2, at + size * 0.8];
 }
@@ -861,7 +932,7 @@ function sideCost(p, ports) {
  */
 function slots(node, p) {
   if (node.data.ports === "decision" || node.shape === "port") return [p.at[p.axis], p.at[p.axis]];
-  return endRange(node, p.axis);
+  return endRange(node, p.axis, p.at[0] > node.x + node.width / 2);
 }
 
 /**
