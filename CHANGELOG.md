@@ -48,6 +48,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Fixed
 
+- Component, class, object, state, use case and deployment diagrams with many plain arrows are no longer drawn as sequence diagrams.
 - Dense graph diagrams that overflowed the call stack of the layout engine are drawn with simpler layout settings, and a diagnostic says so. If that fails too, the error `LAYOUT_TOO_COMPLEX` names the numbers of nodes and edges and what to do. See [Very dense diagrams](docs/performance.md#very-dense-diagrams).
 - An edge from a node or group to itself is drawn as a loop beside it, with room for its heads and label. It was an arrow without a length. Several loops lie around each other, and they look the same with `previousLayout`.
 - Lines at groups end at the border that is drawn, also beside the tab of a package or folder and at clouds, databases, hexagons and other outlines. They ended in the air there. Groups whose shape is a picture, such as an actor, get a frame.

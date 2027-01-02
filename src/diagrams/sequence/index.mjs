@@ -8,7 +8,7 @@ import { defineDiagram } from "../../core/registry.mjs";
 import { roleStyle, themeColor } from "../../draw/theme.mjs";
 import { SHAPES } from "../../draw/shapes.mjs";
 import { TRANSPARENT } from "../../syntax/color.mjs";
-import { score } from "../detect.mjs";
+import { hasForeignDeclaration, score } from "../detect.mjs";
 import { parseSequence } from "./parse.mjs";
 import { layoutSequence, DESTROY_HALF } from "./layout.mjs";
 
@@ -382,29 +382,43 @@ function drawSequence(laid, c) {
   if (!labelsDrawn) drawGroupLabels();
 }
 
+/**
+ * Lines that other diagrams have as well. They speak for a sequence diagram
+ * only when nothing in the source contradicts it.
+ * @type {[RegExp, number][]}
+ */
+const SHARED_LINES = [
+  [/^(actor|entity|database)\s+("[^"]*"|\S+)(\s+as\s+\S+)?\s*(#\S+)?\s*(<<.*>>)?\s*$/i, 0.8],
+  [
+    /^[\[?]?\s*("[^"]+"|[\w.]+)?\s*[ox]?(<<?|\\\\?|\/\/?)?-{1,2}(\[[^\]]*\])?(>>?|\\\\?|\/\/?)[ox]?\s*("[^"]+"|[\w.]+|\]|\?)?\s*(\+\+|--|\*\*|!!)?\s*(:.*)?$/,
+    1,
+  ],
+  [/^("[^"]+"|[\w.]+)\s*<-{1,2}\s*("[^"]+"|[\w.]+)\s*(:.*)?$/, 1],
+];
+
+/** @type {[RegExp, number][]} */
+const SEQUENCE_LINES = [
+  [/^(participant|boundary|control|collections|queue)\s/i, 3],
+  [/^(activate|deactivate|destroy|autonumber|return|create)\b/i, 3],
+  [/^(alt|opt|loop|par|break|critical)\b/i, 2],
+  [/^(else|end|group)\b/i, 0.5],
+  [/^note\s+(over|across)\b/i, 3],
+  [/^ref\s+over\b/i, 3],
+  [/^(==.*==|\.\.\..*|\|\|\d*\|\|?)$/, 2],
+  [/^box\b/i, 1],
+  [/^hide\s+footbox/i, 3],
+];
+
 export default defineDiagram({
   kind: "sequence",
   title: "Sequence diagram",
   starts: ["uml", "sequence"],
   fallback: true,
   detect: (lines) =>
-    score(lines, [
-      [/^(participant|boundary|control|collections|queue)\s/i, 3],
-      [/^(actor|entity|database)\s+("[^"]*"|\S+)(\s+as\s+\S+)?\s*(#\S+)?\s*(<<.*>>)?\s*$/i, 0.8],
-      [/^(activate|deactivate|destroy|autonumber|return|create)\b/i, 3],
-      [/^(alt|opt|loop|par|break|critical)\b/i, 2],
-      [/^(else|end|group)\b/i, 0.5],
-      [/^note\s+(over|across)\b/i, 3],
-      [/^ref\s+over\b/i, 3],
-      [/^(==.*==|\.\.\..*|\|\|\d*\|\|?)$/, 2],
-      [/^box\b/i, 1],
-      [/^hide\s+footbox/i, 3],
-      [
-        /^[\[?]?\s*("[^"]+"|[\w.]+)?\s*[ox]?(<<?|\\\\?|\/\/?)?-{1,2}(\[[^\]]*\])?(>>?|\\\\?|\/\/?)[ox]?\s*("[^"]+"|[\w.]+|\]|\?)?\s*(\+\+|--|\*\*|!!)?\s*(:.*)?$/,
-        1,
-      ],
-      [/^("[^"]+"|[\w.]+)\s*<-{1,2}\s*("[^"]+"|[\w.]+)\s*(:.*)?$/, 1],
-    ]),
+    score(
+      lines,
+      hasForeignDeclaration(lines) ? SEQUENCE_LINES : [...SEQUENCE_LINES, ...SHARED_LINES],
+    ),
   parse: parseSequence,
   layout: (model, ctx) => layoutSequence(model, ctx),
   draw: (laid, canvas) => drawSequence(laid, canvas),
