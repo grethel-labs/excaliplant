@@ -34,6 +34,48 @@ for (const [kind, body] of cases) {
   });
 }
 
+const manyArrows = Array.from({ length: 30 }, (_, i) => `a ${i % 2 ? "-->" : "->"} b : ${i}`).join(
+  "\n",
+);
+
+for (const [kind, body] of /** @type {[string, string][]} */ ([
+  ["component", "component a\ncomponent b"],
+  ["component", 'component "Service A" as a'],
+  ["component", "[Web] as a"],
+  ["component", "package p {\n  component a\n}"],
+  ["class", "class a\nclass b"],
+  ["class", "interface a"],
+  ["object", "object a"],
+  ["state", "state a"],
+  ["state", 'state "Waiting" as a'],
+  ["usecase", "usecase a"],
+  ["usecase", "actor a\n(Browse) as b"],
+  ["deployment", "node a"],
+  ["deployment", "actor a\nrectangle b"],
+  ["deployment", "node a\ndatabase b"],
+])) {
+  test(`many arrows do not outvote a declaration: ${body.split("\n").join(" / ")}`, () => {
+    assert.equal(detectKind(`@startuml\n${body}\n${manyArrows}\n@enduml`), kind);
+  });
+}
+
+for (const body of [
+  "database a\nqueue b",
+  "actor a\nentity b",
+  "participant a\nactor b",
+  "node -> state : x",
+  "state --> node : x",
+  "note over a\n  component b\n  class c\nend note",
+  "note left\n  [Web] as w\nend note",
+  "note left of a : class b",
+  "[-> a : in",
+  "box Inner\nparticipant a\nend box",
+]) {
+  test(`stays a sequence diagram: ${body.split("\n").join(" / ")}`, () => {
+    assert.equal(detectKind(`@startuml\n${body}\n${manyArrows}\n@enduml`), "sequence");
+  });
+}
+
 test("dedicated start keywords pick their module directly", () => {
   assert.equal(detectKind("@startmindmap\n* a\n@endmindmap"), "mindmap");
   assert.equal(detectKind('@startjson\n{"a": 1}\n@endjson'), "json");
