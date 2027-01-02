@@ -84,6 +84,42 @@ searched for an unchanged input. When anything is different, these lines are tri
 again at the end, with a small part of the work, so that a small change in a large
 diagram stays fast.
 
+## Rows
+
+ELK puts elements without an order among themselves side by side, however many
+there are. `src/diagrams/graph/rows.mjs` turns a line that got too long into rows,
+between the first run of ELK and the drawing:
+
+1. `row_lines.mjs` looks at the finished layout for such lines, group by group.
+2. `row_block.mjs` and `row_cells.mjs` replace the elements of a line by one node of
+   the size that the rows need, with a port for every shared lane.
+3. ELK lays out the diagram with this node, so it still decides on everything
+   else. Then the rows are put into their place.
+
+All of this happens on a draft. Without a line that is too long, the result of ELK
+is used as it is, so small diagrams do not change. Otherwise the rows have to beat
+the layout without them: with a wanted ratio `t` of width to height (1 unless the
+caller sets `aspectRatio`), `width / √t + height · √t` must be at least a tenth
+smaller. The second layout is skipped when the rows already beat what the longest
+line alone would take, and above 400 elements and connections, because ELK can
+take many seconds for long lines. Of two attempts for a wanted ratio, the one that
+fits into the smaller frame of that shape is used.
+
+Lines share a lane only at the element that they have in common, called the hub,
+and only when they look the same. A reader must be able to tell a crossing from a
+branch. So the lanes of one hub run through a gap in the middle of the rows, and
+those of two hubs along opposite sides. All elements belong to the first hub, and
+the lanes of the second one are further out. Its lines cross those of the first hub
+only in front of an element that has both. When the two cross on their way to the
+rows, they swap sides if that helps. A third hub would break that, so
+elements connected to one stay out of the rows. Every trunk that ELK lays out
+carries the look of its lines and the names of the ports at both ends, because
+blocks can lie in blocks and can be connected to each other.
+
+`row_places.mjs` tells the placement of a stable layout which place of a grid is
+free next, and which way a new line takes to the lane of its row. It works with
+the sizes of the elements, since a new one can be larger than the others.
+
 ## Collapsed groups
 
 Collapsing changes the model between Parse and Layout, so layout and drawing only

@@ -168,16 +168,21 @@ function parseDot(lines, ctx) {
    * @param {import("../../model/graph.mjs").GraphNode | null} parent
    * @param {Record<string, string>} nodeDefaults
    * @param {Record<string, string>} edgeDefaults
+   * @returns {Set<string>} The nodes that `rank` puts into one line.
    */
   const statements = (parent, nodeDefaults, edgeDefaults) => {
     const nd = { ...nodeDefaults };
     const ed = { ...edgeDefaults };
+    /** @type {Set<string>} */
+    const named = new Set();
+    let isOneRank = false;
     while (pos < tokens.length && peek() !== "}") {
       const t = next();
       if (t === ";" || t === ",") continue;
       const low = t.toLowerCase();
       if (low === "node" || low === "edge" || low === "graph") {
         const a = attrList();
+        if (low === "graph" && a.rank) isOneRank = true;
         if (low === "node") Object.assign(nd, a);
         else if (low === "edge") Object.assign(ed, a);
         else if (parent && a.label) parent.label = unescapeLabel(a.label);
@@ -201,14 +206,20 @@ function parseDot(lines, ctx) {
             })
           : null;
         if (group) group.container = true;
-        statements(group ?? parent, nd, ed);
+        const line = statements(group ?? parent, nd, ed);
+        // As in Graphviz, a cluster itself has no rank.
+        for (const id of group ? [] : line) {
+          const node = model.nodes.get(id);
+          if (node) node.data.sameRank = true;
+        }
         next();
         continue;
       }
       if (peek() === "=") {
         next();
         const v = val(next());
-        if (low === "rankdir") model.direction = /LR|RL/i.test(v) ? "LR" : "TB";
+        if (low === "rank") isOneRank = true;
+        else if (low === "rankdir") model.direction = /LR|RL/i.test(v) ? "LR" : "TB";
         else if (low === "label" && parent) parent.label = unescapeLabel(v);
         else if (low === "label") model.meta.title = unescapeLabel(v);
         continue;
@@ -221,6 +232,7 @@ function parseDot(lines, ctx) {
       }
       const attrs = attrList();
       for (const id of chain) {
+        named.add(id);
         if (!model.nodes.has(id)) {
           const a = chain.length === 1 ? { ...nd, ...attrs } : nd;
           const node = model.add(id, {
@@ -258,6 +270,7 @@ function parseDot(lines, ctx) {
       if (model.nodes.size > ctx.limits.maxNodes) throw new LimitError("Too many DOT nodes");
       if (model.edges.length > ctx.limits.maxEdges) throw new LimitError("Too many DOT edges");
     }
+    return isOneRank ? named : new Set();
   };
   statements(null, {}, {});
   return model;

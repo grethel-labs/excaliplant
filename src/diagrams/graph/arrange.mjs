@@ -24,6 +24,7 @@ import {
   slideRange,
   titleCandidates,
 } from "./route.mjs";
+import { lanesTo, lookOf, nextPlace } from "./row_places.mjs";
 import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./router.mjs";
 
 /** @typedef {import("../../layout/labels.mjs").Box} Box */
@@ -72,6 +73,7 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  *   Regular layout of some nodes with the edges between them, at any position.
  * @property {number} nodeSpacing
  * @property {number} layerSpacing
+ * @property {boolean} [rows] `false` places new nodes without looking for rows of similar ones.
  * @property {number} [maxWork]
  * @property {boolean} [isReduced] The held layout had more elements, so there can be more room now.
  */
@@ -189,6 +191,10 @@ class Arrangement {
     this.bonds = new Map();
     /** Held edges whose label is new or longer and has no room. @type {Set<GraphEdge>} */
     this.crowded = new Set();
+    /** New nodes that continue the rows of others. @type {Map<GraphNode, GraphNode[]>} */
+    this.peers = new Map();
+    /** @type {Map<GraphNode, { type: string, links: string[] } | null>} */
+    this.kinds = new Map();
     this.exact = this.nodes.filter((n) => this.isExact(n));
     /** Box around everything the caller holds. */
     this.area = NO_BOX;
@@ -706,14 +712,15 @@ class Arrangement {
     if (a.parent !== b.parent && (this.isExact(a) ? b : a).container) return 0;
     if (this.isExact(a) && this.isExact(b)) return 0;
     const axis = dir % 2;
+    const sign = dir < 2 ? 1 : -1;
     const [da, db] = [moves?.get(a) ?? 0, moves?.get(b) ?? 0];
     if (da === db && this.isAccepted(a, b)) return 0;
-    const p = shifted(boxOf(a), axis, da);
+    // It takes along what stands in its way, so that the order stays.
+    const p = (da * sign > 0 ? swept : shifted)(boxOf(a), axis, da);
     const isMoved = da || db || this.isChanged(a) || this.isChanged(b);
     const distance = this.distance(a, b);
     const enough = isMoved ? Math.min(CLOSE, distance) : 0;
     const bonds = this.bonds.get(a)?.get(b) ?? [];
-    const sign = dir < 2 ? 1 : -1;
     // Making room for one thing can bring them too close in another place.
     for (let need = 0; ;) {
       const at = db + sign * need;
@@ -751,8 +758,12 @@ class Arrangement {
       this.work.spend(items.length);
       for (const b of i === 0 ? [target] : items) {
         if (b === a || b === pusher) continue;
+        const isFixed = this.isExact(b);
+        // It only gets further away from what is behind it. What has grown kept its corner.
+        const ahead = axis === 0 ? b.x - a.x : b.y - a.y;
+        if (i > 0 && !isFixed && ahead * sign <= 0) continue;
         // What cannot move is jumped over.
-        const [stays, goes] = this.isExact(b) ? [b, a] : [a, b];
+        const [stays, goes] = isFixed ? [b, a] : [a, b];
         const d = this.clearance(stays, goes, dir, moves);
         if (!(d > 0)) continue;
         moves.set(goes, (moves.get(goes) ?? 0) + sign * d);
@@ -844,7 +855,9 @@ class Arrangement {
     const size = [part.box.w, part.box.h];
     const area = parent && this.held.has(parent) ? this.inner(parent) : null;
     let at;
+    const next = this.nextInRows(parent, part, links, items, taken);
     if (!taken.entries.length) at = area ? [area.x, area.y] : this.beside(links, size);
+    else if (next) at = next;
     else {
       const axes = [0, 1].map((axis) => this.axisCost(axis, part, links, items, area));
       at = this.search(parent, part, links, taken, area, axes);
@@ -858,6 +871,100 @@ class Arrangement {
     for (const n of part.roots) items.push(n);
     const box = { x: part.box.x + dx, y: part.box.y + dy, w: size[0], h: size[1] };
     taken.add(box, box);
+  }
+
+  /**
+   * Where a new part continues rows of nodes like it.
+   * @param {GraphNode | null} parent
+   * @param {Part} part
+   * @param {Link[]} links
+   * @param {GraphNode[]} items
+   * @param {SpatialIndex<Box>} taken
+   * @returns {Point | null}
+   */
+  nextInRows(parent, part, links, items, taken) {
+    // The one that is connected to the others stands in the row, the rest beside it.
+    const mains = part.roots.filter(
+      (n) => part.roots.length === 1 || links.some((l) => l.inner === n),
+    );
+    if (mains.length !== 1 || this.input.rows === false) return null;
+    const [node] = mains;
+    const own = this.kindOf(node);
+    if (!own) return null;
+    this.work.spend(items.length);
+    /** Siblings by what they are connected to. @type {Map<string, GraphNode[]>} */
+    const byLink = new Map(["", ...own.links].map((link) => [link, []]));
+    for (const n of items) {
+      const kind = this.isExact(n) ? null : this.kindOf(n);
+      if (!kind || kind.type !== own.type) continue;
+      if (kind.links.join() === own.links.join()) byLink.get("")?.push(n);
+      for (const link of kind.links) byLink.get(link)?.push(n);
+    }
+    // Those with the same connections first, then those that share one.
+    const [same, ...others] = byLink.values();
+    const sets = [same, ...others.sort((a, b) => b.length - a.length)];
+    const near = Math.min(CLOSE, this.gap) - 0.01;
+    // Lines need room for their heads, also at a larger node.
+    const [front, back] = [true, false].map((after) =>
+      links.some((l) => l.after === after && !l.beside) ? HEAD_ROOM : 10,
+    );
+    const side = front > 10 ? 1 : back > 10 ? -1 : 0;
+    const hasLine = (/** @type {Box} */ box) => !!this.lines.query(box).length;
+    const isFree = (/** @type {Box} */ { x, y, w, h }) => {
+      this.work.spend(1);
+      const others = [...taken.query(inflate({ x, y, w, h }, near))];
+      if (others.some((b) => gapBetween(b, { x, y, w, h }) < near)) return false;
+      const long = front + back;
+      return !hasLine(
+        this.lr
+          ? { x: x - front, y: y - 10, w: w + long, h: h + 20 }
+          : { x: x - 10, y: y - front, w: w + 20, h: h + long },
+      );
+    };
+    const growth = (/** @type {Box} */ box) => this.growth(parent, box);
+    for (const peers of sets) {
+      const at = nextPlace(node, part.box, peers, {
+        lr: this.lr,
+        side,
+        isFree,
+        hasLine,
+        growth,
+      });
+      if (!at) continue;
+      this.peers.set(node, peers);
+      return at;
+    }
+    return null;
+  }
+
+  /**
+   * What a node is and what it is connected to. Nodes with the same kind could
+   * change places. Null when parts of a group have connections of their own.
+   * @param {GraphNode} node
+   * @returns {{ type: string, links: string[] } | null}
+   */
+  kindOf(node) {
+    const known = this.kinds.get(node);
+    if (known !== undefined) return known;
+    const isNote = node.shape === "note";
+    /** @type {string[]} */
+    const links = [];
+    const pending = [node];
+    let isOpen = false;
+    for (const n of pending) {
+      pending.push(...n.children);
+      for (const e of this.edgesOf.get(n) ?? []) {
+        const [from, to] = this.endsOf(e);
+        const other = from === n ? to : from;
+        if ((e.data.note && !isNote) || other === n || encloses(node, other)) continue;
+        if (n !== node) isOpen = true;
+        links.push(JSON.stringify([other.id, from === n]));
+      }
+    }
+    const type = isNote ? "note" : node.container ? "group" : "node";
+    const kind = isOpen ? null : { type, links: links.sort() };
+    this.kinds.set(node, kind);
+    return kind;
   }
 
   /** Space for content in a group. @param {GraphNode} group @returns {Box} */
@@ -1159,7 +1266,8 @@ class Arrangement {
     }
     for (const { edge, held, from, to } of moved) {
       const pts = this.isDirect(edge, held) ? null : stretch(held.points, from, to);
-      if (!pts || router.blocked(edge, pts, changed) || router.overlaps(pts)) {
+      const isShared = (/** @type {GraphEdge} */ other) => this.shareLane(edge, other);
+      if (!pts || router.blocked(edge, pts, changed) || router.overlaps(pts, isShared)) {
         again(edge);
         continue;
       }
@@ -1169,11 +1277,11 @@ class Arrangement {
       router.add(edge);
       isNew.add(edge);
     }
-    this.findRoutes(open, router, isNew);
+    this.findRoutes(open, router, changed, isNew);
     // Only what the others leave, so that a small change stays fast in a large diagram.
     const kept = Math.max(0, this.work.left - RETRY_WORK);
     this.work.left -= kept;
-    this.findRoutes(retry, router, isNew);
+    this.findRoutes(retry, router, changed, isNew);
     this.work.left += kept;
     this.settleTitles(isNew);
   }
@@ -1181,18 +1289,19 @@ class Arrangement {
   /**
    * @param {{ edge: GraphEdge, length: number }[]} open
    * @param {Router} router
+   * @param {Set<GraphNode>} changed
    * @param {Set<GraphEdge>} isNew Gets the edges.
    */
-  findRoutes(open, router, isNew) {
+  findRoutes(open, router, changed, isNew) {
     // Short connections first, they have the fewest alternatives.
     open.sort((a, b) => a.length - b.length);
     let ahead = open.reduce((sum, o) => sum + o.length + ROUTE_LENGTH, 0);
     let isUsedUp = false;
     router.begin(ahead);
-    const find = (/** @type {GraphEdge} */ edge) => {
+    const attempt = (/** @type {GraphEdge} */ edge, /** @type {() => Point[] | null} */ way) => {
       if (isUsedUp && edge.from !== edge.to) return null;
       try {
-        return router.route(edge);
+        return way();
       } catch (err) {
         // Chosen positions have no other layout to go back to, so all that is done stays.
         if (!this.exact.length || !(err instanceof GiveUp)) throw err;
@@ -1204,15 +1313,69 @@ class Arrangement {
     for (const { edge, length } of open) {
       if (this.exact.length) router.plan(ahead);
       ahead -= length + ROUTE_LENGTH;
-      const pts = find(edge);
+      const lane = attempt(edge, () => this.laneFor(edge, router, changed));
+      const pts = lane ?? attempt(edge, () => router.route(edge));
       if (!pts && !this.exact.length)
         throw new GiveUp("a connection has no free way between the nodes");
       edge.points = pts ?? this.direct(edge);
       edge.data.direct = !pts;
-      this.setLabels(edge, null, router);
+      this.setLabels(edge, lane && this.labelInRow(edge, lane), router);
       router.add(edge);
       isNew.add(edge);
     }
+  }
+
+  /**
+   * Whether two lines to the same node already lay on top of each other before
+   * something moved, as those of elements in rows do.
+   * @param {GraphEdge} a
+   * @param {GraphEdge} b
+   */
+  shareLane(a, b) {
+    const [p, q] = [this.input.routes.get(a), this.input.routes.get(b)];
+    if (!p || !q || (a.from === b.from) === (a.to === b.to)) return false;
+    const isStart = a.from === b.from;
+    const [[at, next], [otherAt, otherNext]] = [p.points, q.points].map((points) =>
+      isStart ? points : [points[points.length - 1], points[points.length - 2]],
+    );
+    return [0, 1].every(
+      (k) => at[k] === otherAt[k] && Math.sign(next[k] - at[k]) === Math.sign(otherNext[k] - at[k]),
+    );
+  }
+
+  /**
+   * The way through the lanes of the rows that a new node continues.
+   * @param {GraphEdge} edge
+   * @param {Router} router
+   * @param {Set<GraphNode>} changed
+   * @returns {Point[] | null}
+   */
+  laneFor(edge, router, changed) {
+    const node = this.endsOf(edge).find((n) => this.peers.has(n));
+    if (!node) return null;
+    const peers = this.peers.get(node) ?? [];
+    this.work.spend(peers.length);
+    const edgesOf = (/** @type {GraphNode} */ n) => this.edgesOf.get(n) ?? [];
+    const ways = lanesTo(edge, node, peers, { lr: this.lr, edgesOf });
+    const hub = node.id === edge.from ? edge.to : edge.from;
+    const isShared = (/** @type {GraphEdge} */ e) =>
+      (edge.from === hub ? e.from : e.to) === hub && lookOf(e, hub) === lookOf(edge, hub);
+    return (
+      ways.find((p) => !router.blocked(edge, p, changed) && !router.overlaps(p, isShared)) ?? null
+    );
+  }
+
+  /**
+   * Place of a label at the part of a line that belongs to it alone.
+   * @param {GraphEdge} edge
+   * @param {Point[]} points
+   * @returns {Box | null}
+   */
+  labelInRow(edge, points) {
+    const size = labelSize(edge);
+    if (!size) return null;
+    const own = this.peers.has(this.endsOf(edge)[0]) ? points.slice(0, 2) : points.slice(-2);
+    return alongPolyline(own, size[0], size[1])[0];
   }
 
   /** Nodes that people put on top of each other leave no way around. @param {GraphEdge} edge @returns {Point[]} */
@@ -1343,8 +1506,11 @@ const depth = (a, b, dir) =>
 /** @param {Box} b @param {number} axis @param {number} d @returns {Box} */
 const shifted = (b, axis, d) => (axis === 0 ? { ...b, x: b.x + d } : { ...b, y: b.y + d });
 
+/** The box together with the way that it moves. @param {Box} b @param {number} axis @param {number} d */
+const swept = (b, axis, d) => unionBox(b, shifted(b, axis, d));
+
 /** Size of the box of an edge label. @param {GraphEdge} edge @returns {[number, number] | null} */
-function labelSize(edge) {
+export function labelSize(edge) {
   const laid = edge.label ? edge.data.labelLayout : null;
   return laid && [laid.width + 8 + (edge.data.labelArrow ? 14 : 0), laid.height + 2];
 }

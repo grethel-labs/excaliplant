@@ -127,7 +127,7 @@ export class Router {
     this.leaves = new SpatialIndex();
     /** @type {SpatialIndex<GraphNode>} */
     this.groups = new SpatialIndex();
-    /** @type {SpatialIndex<{ a: Point, b: Point }>} */
+    /** @type {SpatialIndex<{ a: Point, b: Point, edge: GraphEdge }>} */
     this.lines = new SpatialIndex();
     /** Labels and heads of the finished routes. @type {SpatialIndex<Patch>} */
     this.marks = new SpatialIndex();
@@ -147,7 +147,7 @@ export class Router {
     const pts = edge.points;
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]];
-      this.lines.add(spanBox(a, b), { a, b });
+      this.lines.add(spanBox(a, b), { a, b, edge });
     }
     for (const [id, p] of /** @type {const} */ ([
       [edge.from, pts[0]],
@@ -212,8 +212,9 @@ export class Router {
   /**
    * Whether a route lies on top of another one for a visible length.
    * @param {Point[]} pts
+   * @param {(edge: GraphEdge) => boolean} [isWanted] Whether it may lie on the route of this edge.
    */
-  overlaps(pts) {
+  overlaps(pts, isWanted) {
     for (let i = 1; i < pts.length; i++) {
       const [a, b] = [pts[i - 1], pts[i]];
       const axis = a[0] === b[0] ? 0 : 1;
@@ -223,7 +224,7 @@ export class Router {
         const shared =
           Math.min(Math.max(a[m], b[m]), Math.max(s.a[m], s.b[m])) -
           Math.max(Math.min(a[m], b[m]), Math.min(s.a[m], s.b[m]));
-        if (shared > 8) return true;
+        if (shared > 8 && !isWanted?.(s.edge)) return true;
       }
     }
     return false;
@@ -882,7 +883,7 @@ function freeSlot(want, lo, hi, taken, dir) {
 }
 
 /** @param {Point} a @param {Point} b @returns {Box} */
-function spanBox(a, b) {
+export function spanBox(a, b) {
   return {
     x: Math.min(a[0], b[0]),
     y: Math.min(a[1], b[1]),

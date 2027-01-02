@@ -200,7 +200,7 @@ async function runSimpler(elk, graph) {
  * @param {any} graph ELK input graph (plain JSON; consumed by the call).
  * @param {object} [options]
  * @param {boolean} [options.cache] `false` bypasses the cache entirely.
- * @param {(size: string) => void} [options.onSimplified] Called when the regular
+ * @param {() => void} [options.onSimplified] Called when the regular
  *   settings overflowed the stack and the result comes from simpler ones. Without
  *   it there is no second attempt and the overflow is thrown.
  * @returns {Promise<any>}
@@ -216,7 +216,7 @@ export async function runElk(graph, options = {}) {
       cache.delete(key);
       cache.set(key, hit);
       stats.hits++;
-      if (hit.simplified) onSimplified?.(sizeOf(hit.result));
+      if (hit.simplified) onSimplified?.();
       return cloneJson(hit.result);
     }
     stats.misses++;
@@ -231,7 +231,7 @@ export async function runElk(graph, options = {}) {
     if (!onSimplified || !isStackOverflow(err)) throw err;
     result = await runSimpler(elk, JSON.parse(key));
     simplified = true;
-    onSimplified(sizeOf(result));
+    onSimplified();
   }
   if (useCache) remember(key, result, simplified);
   return result;

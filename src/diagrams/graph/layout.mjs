@@ -18,6 +18,7 @@ import { readLayout, snapshotLayout } from "../../model/layout_snapshot.mjs";
 import { hiddenPositions, readPositions, warnCovered } from "../../model/positions.mjs";
 import { tabHeight, withToggle } from "./toggle.mjs";
 import { restoreWrapping, usableWrapping, wrappingInput } from "./wrapping.mjs";
+import { arrangeRows } from "./rows.mjs";
 
 /** @typedef {import("../../model/graph.mjs").GraphModel} GraphModel */
 /** @typedef {import("../../model/graph.mjs").GraphEdge} GraphEdge */
@@ -319,11 +320,11 @@ const LAYER_SPACING = 64;
  * @typedef {object} LayoutRuntime
  * @property {boolean} [layoutCache]
  * @property {number} [aspectRatio]
+ * @property {boolean} [rows] `false` leaves lines of many elements as long as they are.
  * @property {unknown} [previousLayout] Snapshot of an earlier render whose positions stay.
  * @property {unknown} [positions] Positions chosen for nodes and groups.
  * @property {() => Promise<import("../../model/layout_snapshot.mjs").LayoutSnapshot>} [regularLayout] Layout of the same diagram without the two options above.
  * @property {import("../../core/diagnostics.mjs").Diagnostics} [diagnostics]
- * @property {(size: string) => void} [onSimplified] ELK needed simpler settings, for a graph of this size.
  */
 
 /**
@@ -338,13 +339,14 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
   sizeEdges(model, theme);
   const { shown, hidden } = readPositions(runtime.positions, model, runtime.diagnostics);
-  const onSimplified = (/** @type {string} */ size) => (model.simplified = size);
-  await placeGraph(model, options, { ...runtime, onSimplified }, shown);
-  if (model.simplified)
+  await placeGraph(model, options, runtime, shown);
+  if (model.simplified) {
+    const nodes = [...model.nodes.values()].filter((n) => !n.removed && !n.container).length;
     runtime.diagnostics?.warn(
-      `The diagram is too dense for the regular layout (${model.simplified}), so a simpler one was used. ` +
-        "Splitting the diagram makes it easier to read.",
+      `The diagram is too dense for the regular layout (${nodes} nodes, ${model.edges.length} edges), ` +
+        "so a simpler one was used. Splitting the diagram makes it easier to read.",
     );
+  }
   const inside = hiddenPositions(model, shown, hidden);
   for (const n of model.nodes.values()) n.data.hiddenPositions = inside.get(n) ?? null;
   return model;
@@ -373,19 +375,41 @@ async function placeGraph(model, options, runtime, pins) {
     clearLayout(model);
   }
   for (const n of model.nodes.values()) n.data.pinned = false;
-  await elkLayout(model, options, runtime);
+  await freshLayout(model, options, runtime);
 }
 
 /** @param {GraphModel} model */
 function clearLayout(model) {
   model.origin = null;
   model.hiddenLayouts = null;
-  model.simplified = null;
+  model.simplified = false;
   for (const e of model.edges) {
     e.points = [];
     e.labelBox = e.fromLabelBox = e.toLabelBox = null;
     e.data.direct = false;
   }
+}
+
+/**
+ * Lay out a sized graph, or a part of one, without looking at an earlier layout.
+ * @param {GraphModel} model
+ * @param {GraphLayoutOptions} options
+ * @param {LayoutRuntime} runtime
+ */
+async function freshLayout(model, options, runtime) {
+  // Only the layered layout has lines and lanes.
+  const isLayered = (options.algorithm ?? "layered") === "layered";
+  if (runtime.rows === false || !isLayered) return elkLayout(model, options, runtime);
+  const layout = (
+    /** @type {any} */ part,
+    /** @type {import("./rows.mjs").Shape} */ { packing, cutting } = {},
+  ) => elkLayout(part, options, { ...runtime, ...(cutting && { aspectRatio: cutting }) }, packing);
+  return arrangeRows(model, {
+    aspectRatio: runtime.aspectRatio,
+    nodeSpacing: options.nodeSpacing ?? NODE_SPACING,
+    layerSpacing: options.layerSpacing ?? LAYER_SPACING,
+    layout,
+  });
 }
 
 /**
@@ -452,12 +476,12 @@ async function arrangeAround(model, options, runtime, layout, pins, how) {
     isReduced,
     nodeSpacing: options.nodeSpacing ?? NODE_SPACING,
     layerSpacing: options.layerSpacing ?? LAYER_SPACING,
+    rows: runtime.rows,
     layoutPart: async (partNodes, edges) => {
       const { direction, meta } = model;
-      await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {
-        layoutCache: runtime.layoutCache,
-        onSimplified: runtime.onSimplified,
-      });
+      const part = /** @type {any} */ ({ nodes: partNodes, edges, direction, meta });
+      await freshLayout(part, options, { layoutCache: runtime.layoutCache, rows: runtime.rows });
+      model.simplified ||= part.simplified;
     },
   });
   if (!failure) model.origin = origin;
@@ -488,8 +512,9 @@ function sizeEdges(model, theme) {
  * @param {GraphModel} model For a part: some nodes with the edges between them.
  * @param {GraphLayoutOptions} options
  * @param {LayoutRuntime} runtime
+ * @param {number} [packing] Ratio for separate components when the caller of the render wants none.
  */
-async function elkLayout(model, options, runtime) {
+async function elkLayout(model, options, runtime, packing) {
   const lr = model.direction === "LR";
   const linetype = (model.meta.skin.get("linetype") ?? "").toLowerCase();
   const routing = options.routing ?? (linetype === "polyline" ? "POLYLINE" : "ORTHOGONAL");
@@ -563,6 +588,20 @@ async function elkLayout(model, options, runtime) {
       list.push({ id: w.id, x, y, side: w.side });
     }
     if (list.length) iconPorts.set(n.id, list);
+  }
+
+  // Lines enter a block of rows where its lanes start.
+  for (const n of visible) {
+    if (!n.data.docks?.length) continue;
+    /** @type {{ id: string, x: number, y: number, side: string }[]} */
+    const list = [];
+    for (const { edge, end, x, y, side } of n.data.docks)
+      for (const e of model.edges) {
+        if (e[end] !== n.id || e.data.docks?.[end] !== edge) continue;
+        portOf.set(`${e.id}:${end}`, `${e.id}@${end}@dock`);
+        list.push({ id: `${e.id}@${end}@dock`, x, y, side });
+      }
+    iconPorts.set(n.id, list);
   }
 
   const spacing = {
@@ -720,28 +759,24 @@ async function elkLayout(model, options, runtime) {
 
   const wrappedInput = wrappingInput(graph, runtime.aspectRatio);
   const cacheOptions = { cache: runtime.layoutCache };
-  let simplified = false;
-  const regular = await runElk(graph, {
-    ...cacheOptions,
-    onSimplified: (size) => {
-      simplified = true;
-      runtime.onSimplified?.(size);
-    },
-  });
+  model.simplified = false;
+  const onSimplified = () => (model.simplified = true);
+  const regular = await runElk(graph, { ...cacheOptions, onSimplified });
   applyElkLayout(model, regular);
-  let packing = planComponents(model, runtime.aspectRatio);
-  if (wrappedInput && !simplified) {
+  const ratio = runtime.aspectRatio ?? packing;
+  let plan = planComponents(model, ratio);
+  if (wrappedInput && !model.simplified) {
     // ELK can fail to wrap a graph it can lay out with the regular options.
     const raw = await runElk(wrappedInput.graph, cacheOptions).catch(() => null);
     const wrapped = raw && restoreWrapping(raw, wrappedInput);
     if (wrapped && usableWrapping(wrapped, regular)) {
       applyElkLayout(model, wrapped);
-      const alternative = planComponents(model, runtime.aspectRatio);
-      if (alternative.distance < packing.distance) packing = alternative;
+      const alternative = planComponents(model, ratio);
+      if (alternative.distance < plan.distance) plan = alternative;
       else applyElkLayout(model, regular);
     }
   }
-  packing.apply();
+  plan.apply();
 }
 
 /**

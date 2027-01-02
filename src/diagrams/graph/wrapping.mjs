@@ -6,7 +6,7 @@
 
 // Wrapping runs a second layered layout. Keep it to modest flat graphs even
 // when the caller raises the regular parse limits.
-const MAX_WRAP_NODES = 128;
+export const MAX_WRAP_NODES = 128;
 const MAX_WRAP_EDGES = 256;
 const EPSILON = 1e-6;
 const LABEL_NODE = "__wrap_label__";

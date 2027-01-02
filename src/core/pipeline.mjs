@@ -43,6 +43,7 @@ import { createDocument, validateDocument } from "../render/excalidraw.mjs";
  * @property {string} [filename] Value of `%filename()`.
  * @property {string} [kind] Force a diagram module instead of auto-detection.
  * @property {number} [aspectRatio] Positive finite width-to-height target for diagrams that can reflow.
+ * @property {boolean} [rows] Set to `false` to leave many elements beside each other in one line, however long it gets (default: on). For graph diagrams.
  * @property {boolean} [liveStatus] Keep a place for a status symbol at every node and group, so that `setStatus()` in the browser can show a status on one that had none. Needs an interactive SVG.
  * @property {import("../model/layout_snapshot.mjs").LayoutSnapshot | null} [previousLayout] `layout` of an earlier result of this diagram. Its nodes stay where they are and new ones are fitted in. For graph diagrams.
  * @property {string[]} [collapsed] IDs of groups to draw as one node with the number of elements inside. Untrusted. For graph diagrams.
@@ -176,7 +177,7 @@ export function parseBlock(block, registry, options = {}) {
  * @returns {ParsedBlock}
  */
 export function parseStructured(module, build, options = {}) {
-  checkAspectRatio(options);
+  checkLayoutOptions(options);
   const limits = resolveLimits(options.limits);
   const diagnostics = new Diagnostics({ strict: options.strict });
   const ctx = createContext(options, {
@@ -245,9 +246,12 @@ export function groupsInBlocks(blocks, registry, options) {
 }
 
 /** @param {RenderOptions} options */
-function checkAspectRatio({ aspectRatio }) {
+function checkLayoutOptions({ aspectRatio, rows }) {
   if (aspectRatio !== undefined && (!Number.isFinite(aspectRatio) || aspectRatio <= 0)) {
     throw new RangeError("aspectRatio must be a positive finite number");
+  }
+  if (rows !== undefined && typeof rows !== "boolean") {
+    throw new TypeError("rows must be true or false");
   }
 }
 
@@ -261,7 +265,7 @@ function checkAspectRatio({ aspectRatio }) {
  * @returns {Promise<BlockOutput>}
  */
 export async function renderBlock(block, registry, options = {}, index = 0, missingEverywhere) {
-  checkAspectRatio(options);
+  checkLayoutOptions(options);
   const { otherPages, ...parsed } = parseBlock(block, registry, options);
   const missingElsewhere =
     missingEverywhere ?? ((/** @type {string[]} */ ids) => missingGroups(ids, otherPages()));
@@ -277,7 +281,7 @@ export async function renderBlock(block, registry, options = {}, index = 0, miss
  * @returns {Promise<BlockOutput>}
  */
 export async function renderParsed(parsed, options = {}, index = 0) {
-  const { aspectRatio } = options;
+  const { aspectRatio, rows } = options;
   const { module, model, ctx, pages } = parsed;
   const { hooks, tooltips, statuses, badges, drawnTargets } = applyCollapse(parsed, options);
   const previousLayout = options.previousLayout ?? undefined;
@@ -309,13 +313,14 @@ export async function renderParsed(parsed, options = {}, index = 0) {
   };
   const regularLayout = async () => {
     // What it reports would be reported again by the layout that uses it.
-    const context = { ...ctx, aspectRatio, diagnostics: new Diagnostics() };
+    const context = { ...ctx, aspectRatio, rows, diagnostics: new Diagnostics() };
     const laid = await module.layout(model, context);
     return /** @type {any} */ (module).snapshot(laid, draw(laid, context).origin);
   };
   const layoutContext = {
     ...ctx,
     aspectRatio,
+    rows,
     previousLayout,
     positions,
     ...(module.snapshot && { regularLayout }),

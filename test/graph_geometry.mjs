@@ -3,9 +3,21 @@
 import { segmentInBox } from "../src/layout/labels.mjs";
 import { prng } from "../scripts/elk-corpus.mjs";
 
+/** Half the width of the largest icon that stands above its label. */
+const ICON = 17;
+
+/** Whether a line that comes from `next` ends at the border of a box, or beside the icon in it. */
+function touches([px, py], next, { x, y, width, height }) {
+  const gaps = [px - x, x + width - px, py - y, y + height - py];
+  const least = Math.min(...gaps);
+  const isBeside = Math.abs(py - next[1]) < 0.5 && Math.abs(px - x - width / 2) < ICON;
+  return Math.abs(least) < 1.5 || (least > 0 && isBeside);
+}
+
 /**
  * Everything that is wrong with the geometry of a layout. Nodes in `exact` may
- * lie outside of their group, on other groups and on each other.
+ * lie outside of their group, on other groups and on each other, and lines
+ * between those can start inside of them.
  * @param {object} layout
  * @param {Set<string>} [exact]
  */
@@ -40,6 +52,13 @@ export function problemsOf(layout, exact = new Set()) {
     }
   }
   for (const [id, e] of Object.entries(layout.edges)) {
+    const ends = [
+      [e.from, ...e.points],
+      [e.to, ...[...e.points].reverse()],
+    ];
+    for (const [end, point, next] of exact.size || !e.points.length ? [] : ends)
+      if (byId.has(end) && !touches(point, next, byId.get(end)))
+        problems.push(`${id} does not touch ${end}`);
     for (const n of all) {
       if (n.isGroup || n.id === e.from || n.id === e.to) continue;
       const box = { x: n.x + 1.5, y: n.y + 1.5, w: n.width - 3, h: n.height - 3 };
@@ -73,6 +92,7 @@ function drawingOf(result) {
         ...owner,
         points: e.points.map(([x, y]) => [x + e.x, y + e.y]),
         heads: [e.startArrowhead, e.endArrowhead],
+        look: [e.strokeColor, e.strokeStyle, e.strokeWidth].join(),
       });
     if (owner.kind === "edge" && e.type === "text") labels.push({ ...owner, box: boxOf(e) });
     if (owner.kind === "group" && e.type === "text") titles.push({ ...owner, box: boxOf(e) });
@@ -103,8 +123,8 @@ function alongBox(pts, box, distance) {
   return sum;
 }
 
-/** Length for which two orthogonal routes lie on top of each other, and how often they cross. */
-function meetingOf(p, q) {
+/** Length for which two orthogonal routes lie closer than `near`, and how often they cross. */
+function meetingOf(p, q, near = 3) {
   let shared = 0;
   let crossings = 0;
   for (let i = 1; i < p.length; i++) {
@@ -114,7 +134,7 @@ function meetingOf(p, q) {
       const other = Math.abs(c[0] - d[0]) < 0.5 ? 0 : 1;
       const m = 1 - axis;
       if (axis === other) {
-        if (Math.abs(a[axis] - c[axis]) > 3) continue;
+        if (Math.abs(a[axis] - c[axis]) > near) continue;
         const from = Math.max(Math.min(a[m], b[m]), Math.min(c[m], d[m]));
         const to = Math.min(Math.max(a[m], b[m]), Math.max(c[m], d[m]));
         if (to - from > 3) shared += to - from;
@@ -129,6 +149,42 @@ function meetingOf(p, q) {
     }
   }
   return { shared, crossings };
+}
+
+/** Pixels of lines on top of another line that looks different, or closer to it than `near`. */
+export function mergedLooks(result, near) {
+  const { edges } = drawingOf(result);
+  let sum = 0;
+  for (const [i, e] of edges.entries())
+    for (const f of edges.slice(i + 1))
+      if (e.look !== f.look) sum += meetingOf(e.points, f.points, near).shared;
+  return sum;
+}
+
+/**
+ * Whether lines of two elements cross where the reader could take the crossing
+ * for a branch: anywhere but right in front of an element that has a line to both.
+ */
+export function unclearCrossings(result, a, b) {
+  const { edges } = drawingOf(result);
+  const otherOf = (e, hub) => (e.from === hub ? e.to : e.from);
+  const linesOf = (hub) => edges.filter((e) => e.from === hub || e.to === hub);
+  const common = linesOf(a)
+    .map((e) => otherOf(e, a))
+    .filter((id) => linesOf(b).some((e) => otherOf(e, b) === id));
+  /** The line without its last part, and that part when it belongs to a common element. */
+  const partsOf = (e, hub) => {
+    const pts = e.from === hub ? e.points : [...e.points].reverse();
+    const isCommon = common.includes(otherOf(e, hub));
+    return { way: isCommon ? pts.slice(0, -1) : pts, end: isCommon ? pts.slice(-2) : [] };
+  };
+  const unclear = [];
+  for (const e of linesOf(a))
+    for (const f of linesOf(b)) {
+      const [p, q] = [partsOf(e, a), partsOf(f, b)];
+      if (meetingOf(p.way, q.way).crossings) unclear.push(`${e.id} and ${f.id}`);
+    }
+  return unclear;
 }
 
 /**
