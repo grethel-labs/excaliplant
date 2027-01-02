@@ -628,10 +628,18 @@ b --> b
   const plain = await render(source, { ...options, positions, previousLayout: JSON.parse(stored) });
   for (const mark of [true, "true", {}]) {
     const previousLayout = JSON.parse(stored);
-    for (const e of Object.values(previousLayout.edges)) e.direct = mark;
+    previousLayout.edges["constructor->__proto__#1"].direct = mark;
     const result = await render(source, { ...options, positions, previousLayout });
     assert.deepEqual(result.layout, plain.layout);
   }
+  // A loop from the middle of its node to the middle would be invisible.
+  const hiding = JSON.parse(stored);
+  const { x, y, width, height } = hiding.nodes.b;
+  const middle = [x + width / 2, y + height / 2];
+  Object.assign(hiding.edges["b->b#1"], { points: [middle, middle], direct: true });
+  const shown = { b: { x: x + hiding.origin.x, y: y + hiding.origin.y } };
+  const { layout } = await render(source, { ...options, positions: shown, previousLayout: hiding });
+  assert.ok(layout.edges["b->b#1"].points.length > 2);
   assert.equal(Object.prototype.x, undefined);
 });
 

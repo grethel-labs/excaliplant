@@ -110,7 +110,8 @@ export function snapshotLayout(model, origin) {
  *   nodes: Map<GraphNode, import("../diagrams/graph/arrange.mjs").HeldNode>,
  *   routes: Map<GraphEdge, import("../diagrams/graph/arrange.mjs").HeldRoute>,
  *   hidden: GraphModel["hiddenLayouts"],
- * }} `hidden` belongs into the next snapshot.
+ *   isReduced: boolean,
+ * }} `hidden` belongs into the next snapshot. `isReduced`: it has elements that the diagram does not have.
  */
 export function readLayout(value, model) {
   /** @type {ReturnType<typeof readLayout>} */
@@ -120,6 +121,7 @@ export function readLayout(value, model) {
     nodes: new Map(),
     routes: new Map(),
     hidden: null,
+    isReduced: false,
   };
   try {
     const root = record(value, "it");
@@ -242,4 +244,8 @@ function readNodes(root, model, out) {
       ...(own(item, "direct") === true && { direct: true }),
     });
   }
+  const [nodeCount, groupCount, edgeCount] = ["nodes", "groups", "edges"].map(
+    (name) => Object.keys(record(own(root, name), name)).length,
+  );
+  out.isReduced = nodeCount + groupCount > out.nodes.size || edgeCount > out.routes.size;
 }

@@ -774,6 +774,17 @@ function largeTree(count) {
   return { source: wrap(...nodes, ...edges), positions };
 }
 
+/** A layout of these nodes to start from that needs no ELK. */
+function gridOf(count) {
+  const nodes = {};
+  for (let i = 0; i < count; i++) {
+    const at = { x: (i % 40) * 260, y: Math.floor(i / 40) * 200 + 14000 };
+    nodes[`s${i}`] = { ...at, width: 120, height: 44, parent: null };
+  }
+  const origin = { x: 0, y: 0 };
+  return { version: 1, direction: "TB", origin, nodes, groups: {}, edges: {} };
+}
+
 const directOnes = ({ layout }) =>
   Object.keys(layout.edges).filter((id) => Object.hasOwn(layout.edges[id], "direct"));
 
@@ -796,13 +807,7 @@ test("300 nodes, half of them with a position, are arranged once and then stay",
 
 test("1000 nodes that use up the work keep what was found, and then stay", async () => {
   const { source, positions } = largeTree(1000);
-  // A layout to start from that needs no ELK.
-  const nodes = {};
-  for (let i = 0; i < 1000; i++)
-    nodes[`s${i}`] = { x: (i % 40) * 260, y: Math.floor(i / 40) * 200 + 14000 };
-  for (const n of Object.values(nodes)) Object.assign(n, { width: 120, height: 44, parent: null });
-  const origin = { x: 0, y: 0 };
-  const grid = { version: 1, direction: "TB", origin, nodes, groups: {}, edges: {} };
+  const grid = gridOf(1000);
   const first = await countRoutes(() =>
     render(source, { ...COMPONENT, positions, previousLayout: grid }),
   );
@@ -829,7 +834,7 @@ async function crowded() {
   const { model } = parse(largeTree(40).source, COMPONENT);
   await layoutGraph(model, createTheme("plain"));
   const arrange = async (snapshot, maxWork, moved = {}) => {
-    const { nodes, routes } = readLayout(snapshot, model);
+    const { nodes, routes, isReduced } = readLayout(snapshot, model);
     for (const [n, h] of nodes) {
       const from = { x: h.x, y: h.y };
       nodes.set(n, {
@@ -840,7 +845,15 @@ async function crowded() {
       });
     }
     const layoutPart = async () => assert.fail("there are no new parts");
-    const input = { nodes, routes, nodeSpacing: 44, layerSpacing: 52, maxWork, layoutPart };
+    const input = {
+      nodes,
+      routes,
+      isReduced,
+      nodeSpacing: 44,
+      layerSpacing: 52,
+      maxWork,
+      layoutPart,
+    };
     const { result, ids } = await countRoutes(() => arrangeGraph(model, input));
     assert.equal(result, null);
     return { layout: stored(snapshotLayout(model, { x: 0, y: 0 })), ids };
@@ -875,18 +888,126 @@ test("when the work is used up, the routes that were found stay", async () => {
   assert.ok((await arrange(wrong)).ids.length > 0, "a marked line that is another one");
 });
 
-test("a direct line gets a new way when a node near it moves", async () => {
+test("direct lines are tried again when something changes, with limited work", async () => {
   const { arrange, open } = await crowded();
   const { layout } = await arrange(open, LITTLE);
-  const id = directOnes({ layout }).at(-1);
-  const { from, to, points } = layout.edges[id];
-  const [x, y] = [0, 1].map((axis) => (points[0][axis] + points[1][axis]) / 2);
-  const other = "s38";
-  assert.ok(from !== other && to !== other);
-  const near = await arrange(layout, undefined, { [other]: { x: x + 20, y } });
-  assert.ok(near.ids.includes(`${from}->${to}`));
-  assert.ok(!Object.hasOwn(near.layout.edges[id], "direct"));
-  const { x: right, y: top } = layout.nodes.s7;
-  const far = await arrange(layout, undefined, { s7: { x: right + 500, y: top } });
-  assert.ok(!far.ids.includes(`${from}->${to}`));
+  const direct = directOnes({ layout });
+  const { x, y } = layout.nodes.s7;
+  const far = { s7: { x: x + 500, y } };
+  const moved = await arrange(layout, undefined, far);
+  assert.deepEqual(directOnes(moved), []);
+  const edge = (id) => `${layout.edges[id].from}->${layout.edges[id].to}`;
+  for (const id of direct) assert.ok(moved.ids.includes(edge(id)), id);
+  // The others do not wait for them: these come last.
+  const own = moved.ids.findIndex((id) => id === edge(direct[0]));
+  assert.ok(own >= moved.ids.length - direct.length);
+
+  const more = { ...layout, nodes: { ...layout.nodes, gone: layout.nodes.s39 } };
+  assert.deepEqual(directOnes(await arrange(more)), [], "a node is gone");
+});
+
+test("a small change leaves most of the work alone when there are many direct lines", async () => {
+  const { source, positions } = largeTree(1000);
+  const first = await render(source, { ...COMPONENT, positions, previousLayout: gridOf(1000) });
+  const moved = { ...positions, s998: { x: 9000, y: 300 } };
+  const left = [];
+  const { begin } = Router.prototype;
+  const spy = mock.method(Router.prototype, "begin", function (length) {
+    left.push(this.work.left);
+    begin.call(this, length);
+  });
+  try {
+    await render(source, { ...COMPONENT, positions: moved, previousLayout: first.layout });
+  } finally {
+    spy.mock.restore();
+  }
+  assert.equal(left.length, 2);
+  assert.ok(left[1] <= 1_000_000, `${left[1]} for the direct lines`);
+});
+
+/** `X` covers `b`, so there is no way from `a` to `b`. */
+const COVERED = {
+  version: 1,
+  nodes: [
+    { id: "a" },
+    { id: "b" },
+    { id: "X", label: Array(8).fill("blocker blocker blocker").join("\n") },
+  ],
+  edges: [{ id: "ab", from: "a", to: "b" }],
+};
+const OVER_B = { a: { x: 0, y: 0 }, b: { x: 640, y: 460 }, X: { x: 560, y: 380 } };
+
+test("a direct line ends when its node is free again", async () => {
+  const covered = await renderGraph(COVERED, { positions: OVER_B });
+  const previousLayout = stored(covered.layout);
+  assert.equal(previousLayout.edges.ab.direct, true);
+  const isOrthogonal = ({ layout }) => {
+    const { points, direct } = layout.edges.ab;
+    return !direct && points.every((p, i) => !i || p.some((v, axis) => v === points[i - 1][axis]));
+  };
+  const { X, ...free } = OVER_B;
+  const away = { ...free, X: { x: 3000, y: 3000 } };
+  const moved = await renderGraph(COVERED, { positions: away, previousLayout });
+  assert.ok(isOrthogonal(moved), "the node moved away");
+  const without = { ...COVERED, nodes: COVERED.nodes.slice(0, 2) };
+  const removed = await renderGraph(without, { positions: free, previousLayout });
+  assert.ok(isOrthogonal(removed), "the node was removed");
+  const back = { positions: OVER_B, previousLayout: stored(moved.layout) };
+  assert.equal((await renderGraph(COVERED, back)).layout.edges.ab.direct, true);
+});
+
+test("a direct line whose ends move together is searched again or keeps its mark", async () => {
+  const { layout } = await renderGraph(COVERED, { positions: OVER_B });
+  const by = (dx, dy, ids) =>
+    Object.fromEntries(
+      Object.entries(OVER_B).map(([id, p]) => [id, ids.includes(id) ? shifted(p, dx, dy) : p]),
+    );
+  for (const [positions, isDirect] of [
+    [by(40, 30, ["a", "b", "X"]), true],
+    [by(3000, 50, ["a", "b"]), false],
+  ]) {
+    const { result, ids } = await countRoutes(() =>
+      renderGraph(COVERED, { positions, previousLayout: stored(layout) }),
+    );
+    assert.deepEqual(ids, ["a->b"]);
+    assert.equal(!!result.layout.edges.ab.direct, isDirect);
+  }
+});
+
+test("a diagram that fits into the work is routed as well as possible", async () => {
+  const { source } = largeTree(600);
+  const { layout } = await render(source, COMPONENT);
+  const positions = {};
+  for (let i = 0; i < 20; i++)
+    positions[`s${(i * 53 + 7) % 600}`] = { x: (i % 10) * 300, y: 900 + Math.floor(i / 10) * 200 };
+  const edges = Array.from(
+    { length: 60 },
+    (_, i) => `s${(i * 37) % 600} --> s${(i * 91 + 300) % 600}`,
+  );
+  const more = source.replace("@enduml", [...edges, "@enduml"].join("\n"));
+  for (const [name, text, options] of [
+    ["positions", source, { positions }],
+    ["new edges", more, {}],
+    ["both", more, { positions: { s7: positions.s7 } }],
+  ]) {
+    const run = () => render(text, { ...COMPONENT, ...options, previousLayout: stored(layout) });
+    const usual = await run();
+    const plan = mock.method(Router.prototype, "plan", () => {});
+    const best = await run().finally(() => plan.mock.restore());
+    assert.deepEqual(directOnes(best), []);
+    assert.deepEqual(usual.layout, best.layout, name);
+  }
+});
+
+test("labels and heads near a line count as work", async () => {
+  const { model } = parse(largeTree(2).source, COMPONENT);
+  await layoutGraph(model, createTheme("plain"));
+  const spentWith = (count) => {
+    let spent = 0;
+    const router = new Router(model, { left: 0, spend: (steps) => (spent += steps) });
+    const patches = Array.from({ length: count }, () => ({ lo: [0, 0], hi: [1, 1] }));
+    router.costs({ walls: [], tracks: [[], []], patches }, 0, 50, [0, 10], false);
+    return spent;
+  };
+  assert.ok(spentWith(1600) >= spentWith(0) + 100);
 });

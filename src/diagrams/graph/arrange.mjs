@@ -73,6 +73,7 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  * @property {number} nodeSpacing
  * @property {number} layerSpacing
  * @property {number} [maxWork]
+ * @property {boolean} [isReduced] The held layout had more elements, so there can be more room now.
  */
 
 /** Space beside a label along its line. */
@@ -111,10 +112,10 @@ const CLOSE = 24;
 /** Pushing a neighbour away, and per pixel and node that moves. */
 const PUSH = 150;
 const PUSH_DISTANCE = 3;
-/** Something that changes this close to a direct line can open a way around. */
-const NEAR_LINE = 90;
 /** Each route needs some work beside that for its length, as if it was this much longer. */
 const ROUTE_LENGTH = 600;
+/** For lines that found no way before, when something else changed. */
+const RETRY_WORK = 1_000_000;
 /** Kept for the titles of groups when the routes use up everything else. */
 const TITLE_WORK = 100_000;
 /** Right, down, left, up. */
@@ -1112,14 +1113,21 @@ class Arrangement {
     const moved = [];
     /** @type {{ edge: GraphEdge, length: number }[]} */
     const open = [];
+    /** Direct lines, for which there may be a way now. @type {typeof open} */
+    const retry = [];
     const isNew = new Set();
-    const again = (/** @type {GraphEdge} */ edge) => {
+    const again = (/** @type {GraphEdge} */ edge, list = open) => {
       const [a, b] = this.endsOf(edge).map(boxOf);
-      open.push({
+      list.push({
         edge,
         length: Math.abs(a.x + a.w / 2 - b.x - b.w / 2) + Math.abs(a.y + a.h / 2 - b.y - b.h / 2),
       });
     };
+    const isSame =
+      !this.input.isReduced &&
+      !changed.size &&
+      !this.crowded.size &&
+      this.model.edges.every((e) => e.hidden || this.input.routes.has(e));
     for (const edge of this.model.edges) {
       edge.data.direct = false;
       const [from, to] = this.endsOf(edge);
@@ -1133,11 +1141,12 @@ class Arrangement {
       if (!held || !start || !end) again(edge);
       else if (start[0] || start[1] || end[0] || end[1])
         moved.push({ edge, held, from: start, to: end });
+      else if (!isSame && this.isDirect(edge, held)) again(edge, retry);
       else if (
         this.crowded.has(edge) ||
-        (this.isDirect(edge, held)
-          ? this.isNear(held.points, changed)
-          : router.blocked(edge, held.points, changed)) ||
+        // Nobody would see a direct line from a node to itself.
+        (from === to && held.direct) ||
+        (!this.isDirect(edge, held) && router.blocked(edge, held.points, changed)) ||
         (held.label && isOnNode(held.label, router.leaves, changed))
       )
         again(edge);
@@ -1149,7 +1158,7 @@ class Arrangement {
       }
     }
     for (const { edge, held, from, to } of moved) {
-      const pts = stretch(held.points, from, to);
+      const pts = this.isDirect(edge, held) ? null : stretch(held.points, from, to);
       if (!pts || router.blocked(edge, pts, changed) || router.overlaps(pts)) {
         again(edge);
         continue;
@@ -1160,6 +1169,21 @@ class Arrangement {
       router.add(edge);
       isNew.add(edge);
     }
+    this.findRoutes(open, router, isNew);
+    // Only what the others leave, so that a small change stays fast in a large diagram.
+    const kept = Math.max(0, this.work.left - RETRY_WORK);
+    this.work.left -= kept;
+    this.findRoutes(retry, router, isNew);
+    this.work.left += kept;
+    this.settleTitles(isNew);
+  }
+
+  /**
+   * @param {{ edge: GraphEdge, length: number }[]} open
+   * @param {Router} router
+   * @param {Set<GraphEdge>} isNew Gets the edges.
+   */
+  findRoutes(open, router, isNew) {
     // Short connections first, they have the fewest alternatives.
     open.sort((a, b) => a.length - b.length);
     let ahead = open.reduce((sum, o) => sum + o.length + ROUTE_LENGTH, 0);
@@ -1189,42 +1213,25 @@ class Arrangement {
       router.add(edge);
       isNew.add(edge);
     }
-    this.settleTitles(isNew);
   }
 
   /** Nodes that people put on top of each other leave no way around. @param {GraphEdge} edge @returns {Point[]} */
   direct(edge) {
     const [a, b] = this.endsOf(edge).map(boxOf);
-    return [
-      [a.x + a.w / 2, a.y + a.h / 2],
-      [b.x + b.w / 2, b.y + b.h / 2],
-    ];
+    return [middleOf(a), middleOf(b)];
   }
 
   /**
-   * Whether a held route is still the direct line that {@link direct} draws.
-   * What a snapshot says about it is not enough.
+   * Whether a held route is the line that {@link direct} drew. What a snapshot
+   * says about it is not enough.
    * @param {GraphEdge} edge
    * @param {HeldRoute} held
    */
   isDirect(edge, held) {
     if (!held.direct || !this.exact.length || held.points.length !== 2) return false;
-    const line = this.direct(edge);
+    if (edge.from === edge.to) return false;
+    const line = [middleOf(held.from), middleOf(held.to)];
     return held.points.every((p, i) => p.every((v, axis) => isClose(v, line[i][axis])));
-  }
-
-  /**
-   * Whether one of the nodes is near a line, or was before.
-   * @param {Point[]} line
-   * @param {Set<GraphNode>} nodes
-   */
-  isNear([a, b], nodes) {
-    this.work.spend(nodes.size);
-    const isIn = (/** @type {Box} */ box) => segmentInBox(a, b, inflate(box, NEAR_LINE)) > 0;
-    return [...nodes].some((n) => {
-      const before = this.before.get(n);
-      return isIn(boxOf(n)) || (!!before && isIn(before));
-    });
   }
 
   /**
@@ -1313,6 +1320,9 @@ const isClose = (a, b) => Math.abs(a - b) < 0.01;
 /** @param {GraphNode} n @param {HeldNode} held */
 const isSameSize = (n, held) =>
   isClose(n.width, held.width ?? NaN) && isClose(n.height, held.height ?? NaN);
+
+/** @param {Box} b @returns {Point} */
+const middleOf = (b) => [b.x + b.w / 2, b.y + b.h / 2];
 
 /** Free space between two boxes, negative when they overlap. @param {Box} a @param {Box} b */
 const gapBetween = (a, b) => Math.max(...gapsBetween(a, b));
