@@ -46,6 +46,7 @@ and the [GitHub releases](https://github.com/grethel-labs/excaliplant/releases).
 
 ### Fixed
 
+- Dense graph diagrams that overflowed the call stack of the layout engine are drawn with simpler layout settings, and a diagnostic says so. If that fails too, the error `LAYOUT_TOO_COMPLEX` names the numbers of nodes and edges and what to do. See [Very dense diagrams](docs/performance.md#very-dense-diagrams).
 - TypeScript projects without `@types/node` compile with `skipLibCheck: false`: the types of `toPng()` name `Buffer` only where Node's types are loaded.
 - `./preprocess`, `./registry`, `./markdown`, `./markdown-it`, `./remark` and `./mcp` publish TypeScript types. The types of `./mcp` need `@types/node`.
 - Button hooks (`click-mode:button`) no longer make the SVG itself a tab stop in Chrome.

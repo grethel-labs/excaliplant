@@ -323,6 +323,7 @@ const LAYER_SPACING = 64;
  * @property {unknown} [positions] Positions chosen for nodes and groups.
  * @property {() => Promise<import("../../model/layout_snapshot.mjs").LayoutSnapshot>} [regularLayout] Layout of the same diagram without the two options above.
  * @property {import("../../core/diagnostics.mjs").Diagnostics} [diagnostics]
+ * @property {(size: string) => void} [onSimplified] ELK needed simpler settings, for a graph of this size.
  */
 
 /**
@@ -337,7 +338,13 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeGraph(model, theme, options.sizeNode);
   sizeEdges(model, theme);
   const { shown, hidden } = readPositions(runtime.positions, model, runtime.diagnostics);
-  await placeGraph(model, options, runtime, shown);
+  const onSimplified = (/** @type {string} */ size) => (model.simplified = size);
+  await placeGraph(model, options, { ...runtime, onSimplified }, shown);
+  if (model.simplified)
+    runtime.diagnostics?.warn(
+      `The diagram is too dense for the regular layout (${model.simplified}), so a simpler one was used. ` +
+        "Splitting the diagram makes it easier to read.",
+    );
   const inside = hiddenPositions(model, shown, hidden);
   for (const n of model.nodes.values()) n.data.hiddenPositions = inside.get(n) ?? null;
   return model;
@@ -373,6 +380,7 @@ async function placeGraph(model, options, runtime, pins) {
 function clearLayout(model) {
   model.origin = null;
   model.hiddenLayouts = null;
+  model.simplified = null;
   for (const e of model.edges) {
     e.points = [];
     e.labelBox = e.fromLabelBox = e.toLabelBox = null;
@@ -447,6 +455,7 @@ async function arrangeAround(model, options, runtime, layout, pins, how) {
       const { direction, meta } = model;
       await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {
         layoutCache: runtime.layoutCache,
+        onSimplified: runtime.onSimplified,
       });
     },
   });
@@ -710,10 +719,17 @@ async function elkLayout(model, options, runtime) {
 
   const wrappedInput = wrappingInput(graph, runtime.aspectRatio);
   const cacheOptions = { cache: runtime.layoutCache };
-  const regular = await runElk(graph, cacheOptions);
+  let simplified = false;
+  const regular = await runElk(graph, {
+    ...cacheOptions,
+    onSimplified: (size) => {
+      simplified = true;
+      runtime.onSimplified?.(size);
+    },
+  });
   applyElkLayout(model, regular);
   let packing = planComponents(model, runtime.aspectRatio);
-  if (wrappedInput) {
+  if (wrappedInput && !simplified) {
     // ELK can fail to wrap a graph it can lay out with the regular options.
     const raw = await runElk(wrappedInput.graph, cacheOptions).catch(() => null);
     const wrapped = raw && restoreWrapping(raw, wrappedInput);
