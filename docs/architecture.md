@@ -75,6 +75,13 @@ The placement counts its work instead of measuring time (`ARRANGE_LIMITS`), so
 the result does not depend on the machine. If it needs too much, or finds no
 place or route, ELK lays out the whole diagram and a diagnostic says why.
 
+Chosen positions have no such way back, so there the routes that were found stay.
+The router compares the work that is left with the length of all routes that are
+still missing. While there is enough it finds the best ways, then it searches less
+and less carefully. Edges that get nothing, or have no way at all, become straight
+lines, marked with `direct` in the snapshot. The next render checks that such a line
+is still the same one and keeps it, until a node near it changes.
+
 ## Collapsed groups
 
 Collapsing changes the model between Parse and Layout, so layout and drawing only

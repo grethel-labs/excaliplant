@@ -43,6 +43,17 @@ warmup(); // fire and forget at start-up; optionally `await warmup()`
 | 200   | 330 ms     | 5 ms                  | 360 ms              | 44 ms              |
 | 1000  | 4.2 s      | 27 ms                 | 4.9 s               | 0.8 s              |
 
+- **Positions that people chose cost routes.** With [`positions`](drag.md#stored-positions) many edges need a new way in
+  the first render, and nothing is searched again as long as the input stays the same and `previousLayout` is passed.
+  Whole render of a tree in which every second node stands in an unrelated grid (warm, one machine, layout without
+  positions cached for the first render):
+
+| Nodes | Without positions | First render with positions | Next render |
+| ----- | ----------------- | --------------------------- | ----------- |
+| 150   | 133 ms            | 606 ms                      | 10 ms       |
+| 300   | 370 ms            | 925 ms                      | 19 ms       |
+| 1000  | 13 s              | 1.3 s                       | 75 ms       |
+
 ## Very dense diagrams
 
 ELK's regular node placement walks recursively through a helper graph with a node for every node, label and
