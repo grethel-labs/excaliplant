@@ -61,6 +61,7 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  * @property {Box | null} label
  * @property {Box} from Box of the start node that the route belongs to.
  * @property {Box} to
+ * @property {boolean} [direct] There was no way around the nodes, so it is a line between the middles of its ends.
  */
 
 /**
@@ -72,8 +73,6 @@ import { Router, boxOf, encloses, gapsBetween, inflate, unionBox } from "./route
  * @property {number} nodeSpacing
  * @property {number} layerSpacing
  * @property {number} [maxWork]
- * @property {boolean} [straight] When the work is used up, the remaining edges
- *   are straight lines instead of a failure.
  */
 
 /** Space beside a label along its line. */
@@ -112,6 +111,12 @@ const CLOSE = 24;
 /** Pushing a neighbour away, and per pixel and node that moves. */
 const PUSH = 150;
 const PUSH_DISTANCE = 3;
+/** Something that changes this close to a direct line can open a way around. */
+const NEAR_LINE = 90;
+/** Each route needs some work beside that for its length, as if it was this much longer. */
+const ROUTE_LENGTH = 600;
+/** Kept for the titles of groups when the routes use up everything else. */
+const TITLE_WORK = 100_000;
 /** Right, down, left, up. */
 const SIDES = [0, 1, 2, 3];
 
@@ -1116,6 +1121,7 @@ class Arrangement {
       });
     };
     for (const edge of this.model.edges) {
+      edge.data.direct = false;
       const [from, to] = this.endsOf(edge);
       if (!from || !to || edge.hidden) {
         edge.points = [];
@@ -1129,12 +1135,15 @@ class Arrangement {
         moved.push({ edge, held, from: start, to: end });
       else if (
         this.crowded.has(edge) ||
-        router.blocked(edge, held.points, changed) ||
+        (this.isDirect(edge, held)
+          ? this.isNear(held.points, changed)
+          : router.blocked(edge, held.points, changed)) ||
         (held.label && isOnNode(held.label, router.leaves, changed))
       )
         again(edge);
       else {
         edge.points = held.points.map((p) => [p[0], p[1]]);
+        edge.data.direct = this.isDirect(edge, held);
         this.setLabels(edge, held.label, router);
         router.add(edge);
       }
@@ -1153,18 +1162,28 @@ class Arrangement {
     }
     // Short connections first, they have the fewest alternatives.
     open.sort((a, b) => a.length - b.length);
+    let ahead = open.reduce((sum, o) => sum + o.length + ROUTE_LENGTH, 0);
+    let isUsedUp = false;
     const find = (/** @type {GraphEdge} */ edge) => {
+      if (isUsedUp && edge.from !== edge.to) return null;
       try {
         return router.route(edge);
       } catch (err) {
-        if (this.input.straight && err instanceof GiveUp) return null;
-        throw err;
+        // Chosen positions have no other layout to go back to, so all that is done stays.
+        if (!this.exact.length || !(err instanceof GiveUp)) throw err;
+        isUsedUp = true;
+        this.work.left = TITLE_WORK;
+        return null;
       }
     };
-    for (const { edge } of open) {
-      const pts = find(edge) ?? (this.exact.length ? this.direct(edge) : null);
-      if (!pts) throw new GiveUp("a connection has no free way between the nodes");
-      edge.points = pts;
+    for (const { edge, length } of open) {
+      router.plan(this.work.left / ahead);
+      ahead -= length + ROUTE_LENGTH;
+      const pts = find(edge);
+      if (!pts && !this.exact.length)
+        throw new GiveUp("a connection has no free way between the nodes");
+      edge.points = pts ?? this.direct(edge);
+      edge.data.direct = !pts;
       this.setLabels(edge, null, router);
       router.add(edge);
       isNew.add(edge);
@@ -1179,6 +1198,32 @@ class Arrangement {
       [a.x + a.w / 2, a.y + a.h / 2],
       [b.x + b.w / 2, b.y + b.h / 2],
     ];
+  }
+
+  /**
+   * Whether a held route is still the direct line that {@link direct} draws.
+   * What a snapshot says about it is not enough.
+   * @param {GraphEdge} edge
+   * @param {HeldRoute} held
+   */
+  isDirect(edge, held) {
+    if (!held.direct || !this.exact.length || held.points.length !== 2) return false;
+    const line = this.direct(edge);
+    return held.points.every((p, i) => p.every((v, axis) => isClose(v, line[i][axis])));
+  }
+
+  /**
+   * Whether one of the nodes is near a line, or was before.
+   * @param {Point[]} line
+   * @param {Set<GraphNode>} nodes
+   */
+  isNear([a, b], nodes) {
+    this.work.spend(nodes.size);
+    const isIn = (/** @type {Box} */ box) => segmentInBox(a, b, inflate(box, NEAR_LINE)) > 0;
+    return [...nodes].some((n) => {
+      const before = this.before.get(n);
+      return isIn(boxOf(n)) || (!!before && isIn(before));
+    });
   }
 
   /**
@@ -1217,6 +1262,7 @@ class Arrangement {
       if (!g.container || !own) continue;
       const { boxes, fixed } = titleCandidates(g);
       if (fixed) continue;
+      if (this.exact.length && this.work.left < isNew.size) return;
       this.work.spend(isNew.size);
       const crossings = (
         /** @type {{ dx: number, dy: number, w: number, h: number }} */ t,
