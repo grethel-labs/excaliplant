@@ -338,6 +338,11 @@ export async function layoutGraph(model, theme, options = {}, runtime = {}) {
   sizeEdges(model, theme);
   const { shown, hidden } = readPositions(runtime.positions, model, runtime.diagnostics);
   await placeGraph(model, options, runtime, shown);
+  if (model.simplified)
+    runtime.diagnostics?.warn(
+      `The diagram is too dense for the regular layout (${model.simplified}), so a simpler one was used. ` +
+        "Splitting the diagram makes it easier to read.",
+    );
   const inside = hiddenPositions(model, shown, hidden);
   for (const n of model.nodes.values()) n.data.hiddenPositions = inside.get(n) ?? null;
   return model;
@@ -373,6 +378,7 @@ async function placeGraph(model, options, runtime, pins) {
 function clearLayout(model) {
   model.origin = null;
   model.hiddenLayouts = null;
+  model.simplified = null;
   for (const e of model.edges) {
     e.points = [];
     e.labelBox = e.fromLabelBox = e.toLabelBox = null;
@@ -445,9 +451,10 @@ async function arrangeAround(model, options, runtime, layout, pins, how) {
     straight: how.loose,
     layoutPart: async (partNodes, edges) => {
       const { direction, meta } = model;
-      await elkLayout(/** @type {any} */ ({ nodes: partNodes, edges, direction, meta }), options, {
-        layoutCache: runtime.layoutCache,
-      });
+      /** @type {any} */
+      const part = { nodes: partNodes, edges, direction, meta };
+      await elkLayout(part, options, { layoutCache: runtime.layoutCache });
+      model.simplified ??= part.simplified ?? null;
     },
   });
   if (!failure) model.origin = origin;
@@ -710,10 +717,13 @@ async function elkLayout(model, options, runtime) {
 
   const wrappedInput = wrappingInput(graph, runtime.aspectRatio);
   const cacheOptions = { cache: runtime.layoutCache };
-  const regular = await runElk(graph, cacheOptions);
+  const regular = await runElk(graph, {
+    ...cacheOptions,
+    onSimplified: (size) => (model.simplified = size),
+  });
   applyElkLayout(model, regular);
   let packing = planComponents(model, runtime.aspectRatio);
-  if (wrappedInput) {
+  if (wrappedInput && !model.simplified) {
     // ELK can fail to wrap a graph it can lay out with the regular options.
     const raw = await runElk(wrappedInput.graph, cacheOptions).catch(() => null);
     const wrapped = raw && restoreWrapping(raw, wrappedInput);
