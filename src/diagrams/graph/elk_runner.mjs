@@ -128,6 +128,7 @@ function remember(key, result, simplified) {
   const { maxEntries, maxBytes, maxEntryBytes } = LAYOUT_CACHE_LIMITS;
   const bytes = 2 * (key.length + JSON.stringify(result).length);
   if (bytes > maxEntryBytes) return;
+  cacheBytes -= cache.get(key)?.bytes ?? 0;
   cache.set(key, { result: cloneJson(result), bytes, simplified });
   cacheBytes += bytes;
   while (cache.size > maxEntries || cacheBytes > maxBytes) {

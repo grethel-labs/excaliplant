@@ -160,6 +160,11 @@ test("without a listener runElk() passes the overflow on, also after a cached si
   await withFailures([overflow(), null, overflow()], async () => {
     await runElk(graph(), { onSimplified: () => {} });
     await assert.rejects(runElk(graph()), { name: "RangeError" });
+    // The same graph takes its old place in the cache.
+    const { entries, bytes } = layoutCacheStats();
+    await runElk(graph());
+    assert.equal(layoutCacheStats().entries, entries);
+    assert.ok(layoutCacheStats().bytes < 2 * bytes);
   });
 });
 
